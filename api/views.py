@@ -288,7 +288,7 @@ class PassportOCRView(APIView):
             return Response({'error': f'การประมวลผลผิดพลาด: {str(e)}'}, status=500)
 
 # ==========================================
-# 🌟 ระบบ Sentiment Analysis
+# 🌟 ระบบ Sentiment Analysis & Repair Classification (แยก 2 มิติ)
 # ==========================================
 nltk.download('vader_lexicon', quiet=True)
 
@@ -301,30 +301,56 @@ class SentimentAnalysisView(APIView):
         sia = SentimentIntensityAnalyzer()
         score = sia.polarity_scores(text)
         compound = score['compound']
-        
         text_lower = text.lower()
-        
-        repair_keywords = ['repair', 'fix', 'broken', 'not working', 'leak', 'plumbing', 'aircon', 'water']
-        positive_keywords = ['fast', 'good', 'great', 'awesome', 'amazing', 'excellent', 'love', 'best']
-        negative_keywords = ['bad', 'slow', 'terrible', 'worst', 'awful', 'dirty']
-        
-        is_repair = any(k in text_lower for k in repair_keywords)
+
+        # 1. วิเคราะห์อารมณ์ความรู้สึก (Sentiment) เฉพาะ 3 ค่ามาตรฐาน
+        positive_keywords = ['fast', 'good', 'great', 'awesome', 'amazing', 'excellent', 'love', 'best', 'clean', 'nice', 'thank']
+        negative_keywords = ['bad', 'slow', 'terrible', 'worst', 'awful', 'dirty', 'noisy', 'rude', 'angry', 'disappointed']
+
         has_positive = any(k in text_lower for k in positive_keywords)
         has_negative = any(k in text_lower for k in negative_keywords)
-        
-        if is_repair:
-            result = "🛠️ แจ้งซ่อม (Repair Request) 🚨"
+
+        if has_negative or compound <= -0.3:
+            sentiment_label = "Negative"
+            sentiment_text = "🔴 เชิงลบ (Negative)"
         elif has_positive or compound >= 0.3:
-            result = "🟢 เชิงบวก (Positive) 😊"
-        elif has_negative or compound <= -0.3:
-            result = "🔴 เชิงลบ (Negative) 😡"
+            sentiment_label = "Positive"
+            sentiment_text = "🟢 เชิงบวก (Positive)"
         else:
-            result = "⚪ ทั่วไป (Neutral) 😐"
+            sentiment_label = "Neutral"
+            sentiment_text = "⚪ ทั่วไป (Neutral)"
+
+        # 2. วิเคราะห์การแจ้งซ่อม (Repair) และแยกระดับ ซ่อมหนัก/นาน vs ซ่อมเบา/เร็ว
+        major_repair_keywords = [
+            'aircon', 'air condition', 'ac ', 'a/c', 'leak', 'leaking', 'plumbing',
+            'pipe', 'electrical', 'power', 'wiring', 'water heater', 'heater',
+            'fridge', 'refrigerator', 'flood', 'roof', 'ceiling', 'clogged', 'sewage', 'broken door'
+        ]
+        minor_repair_keywords = [
+            'bulb', 'light', 'lamp', 'key', 'lock', 'wifi', 'wi-fi', 'internet',
+            'faucet', 'tap', 'remote', 'battery', 'handle', 'curtain', 'chair',
+            'table', 'repair', 'fix', 'broken', 'not working', 'water'
+        ]
+
+        is_major = any(k in text_lower for k in major_repair_keywords)
+        is_minor = any(k in text_lower for k in minor_repair_keywords)
+
+        if is_major:
+            is_repair = True
+            repair_level = "Major" # ซ่อมหนัก / ซ่อมนาน
+        elif is_minor:
+            is_repair = True
+            repair_level = "Minor" # ซ่อมเบา / ซ่อมเร็ว
+        else:
+            is_repair = False
+            repair_level = "None"
 
         return Response({
-            'sentiment': result,
+            'sentiment': sentiment_text,
+            'sentiment_label': sentiment_label, # Positive, Negative, Neutral
             'score': compound,
-            'is_repair': is_repair
+            'is_repair': is_repair,
+            'repair_level': repair_level        # Major, Minor, None
         })
 
 # ==========================================

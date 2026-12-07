@@ -6,6 +6,9 @@ function AdminFeedback() {
   const navigate = useNavigate();
   const [feedbacks, setFeedbacks] = useState([]);
   
+  // 🌟 แยก Tab ระหว่าง Feedback (อารมณ์) และ Repair (แจ้งซ่อม)
+  const [activeTab, setActiveTab] = useState('feedback'); // 'feedback' | 'repair'
+
   const [filterMonth, setFilterMonth] = useState(''); 
   const [filterStatus, setFilterStatus] = useState(''); 
   const [filterRoom, setFilterRoom] = useState(''); 
@@ -49,22 +52,47 @@ function AdminFeedback() {
       const sortedData = response.data.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       setFeedbacks(sortedData);
 
-      setStatusMessage('กำลังวิเคราะห์ Sentiment ของข้อความ...');
+      setStatusMessage('กำลังวิเคราะห์ Sentiment และคัดกรองงานซ่อม...');
 
       const statuses = {};
       const promises = sortedData.map(async (fb) => {
         try {
            const res = await axios.post('https://eightmansions-backend-1.onrender.com/api/sentiment/', { text: fb.comment });
-           let label = "NEUTRAL";
-           let color = "bg-gray-100 text-gray-600"; 
+           
+           const sLabel = (res.data.sentiment_label || 'Neutral').toUpperCase();
+           let sColor = "bg-gray-100 text-gray-600";
+           if (sLabel === "POSITIVE") sColor = "bg-green-100 text-green-700";
+           else if (sLabel === "NEGATIVE") sColor = "bg-red-100 text-red-700";
 
-           if (res.data.sentiment.includes('เชิงบวก')) { label = "POSITIVE"; color = "bg-green-100 text-green-700"; }
-           else if (res.data.sentiment.includes('เชิงลบ')) { label = "NEGATIVE"; color = "bg-red-100 text-red-700"; }
-           else if (res.data.sentiment.includes('แจ้งซ่อม')) { label = "REPAIR"; color = "bg-orange-100 text-orange-700"; }
+           const isRepair = Boolean(res.data.is_repair);
+           const rLevel = (res.data.repair_level || 'None').toUpperCase(); // MAJOR | MINOR | NONE
+           let rColor = "";
+           let rText = "";
+           if (rLevel === "MAJOR") {
+             rColor = "bg-red-100 text-red-700 border border-red-300";
+             rText = "MAJOR (ซ่อมหนัก / นาน)";
+           } else if (rLevel === "MINOR") {
+             rColor = "bg-amber-100 text-amber-800 border border-amber-300";
+             rText = "MINOR (ซ่อมเบา / เร็ว)";
+           }
 
-           statuses[fb.id] = { label, color };
+           statuses[fb.id] = { 
+             sentiment: sLabel, 
+             sentimentColor: sColor,
+             isRepair,
+             repairLevel: rLevel,
+             repairColor: rColor,
+             repairText: rText
+           };
         } catch(e) {
-           statuses[fb.id] = { label: "ERROR", color: "bg-red-100 text-red-700" };
+           statuses[fb.id] = { 
+             sentiment: "NEUTRAL", 
+             sentimentColor: "bg-gray-100 text-gray-400",
+             isRepair: false,
+             repairLevel: "NONE",
+             repairColor: "",
+             repairText: ""
+           };
         }
       });
       await Promise.all(promises);
@@ -91,10 +119,8 @@ function AdminFeedback() {
     }
   };
 
-  // 🌟 ปรับปรุงฟังก์ชัน formatDateTime ให้แสดงผลเป็น dd MMMM yyyy
   const formatDateTime = (isoString) => {
     if (!isoString) return '-';
-    // เปลี่ยนจาก month: 'short' เป็น month: 'long'
     return new Date(isoString).toLocaleString('en-GB', { 
       day: '2-digit', 
       month: 'long', 
@@ -115,7 +141,23 @@ function AdminFeedback() {
     return options.reverse(); 
   };
 
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    setFilterStatus(''); // รีเซ็ตตัวกรองสถานะเมื่อสลับแท็บ
+  };
+
+  // นับจำนวนแต่ละแท็บ
+  const repairCount = feedbacks.filter(fb => cardStatuses[fb.id]?.isRepair).length;
+  const generalCount = feedbacks.length;
+
   const filteredFeedbacks = feedbacks.filter(fb => {
+    const statusObj = cardStatuses[fb.id];
+
+    // กรองตามแท็บ: แท็บ repair แสดงเฉพาะเคสแจ้งซ่อม, แท็บ feedback แสดงความคิดเห็นทั้งหมดในมุมมองอารมณ์
+    if (activeTab === 'repair' && (!statusObj || !statusObj.isRepair)) {
+      return false;
+    }
+
     let monthMatch = true;
     if (filterMonth) {
       const fbDate = new Date(fb.created_at);
@@ -124,11 +166,12 @@ function AdminFeedback() {
 
     let statusMatch = true;
     if (filterStatus) {
-      const statusObj = cardStatuses[fb.id];
       if (!statusObj) {
-        statusMatch = false; 
+        statusMatch = false;
+      } else if (activeTab === 'feedback') {
+        statusMatch = statusObj.sentiment === filterStatus;
       } else {
-        statusMatch = statusObj.label === filterStatus;
+        statusMatch = statusObj.repairLevel === filterStatus;
       }
     }
 
@@ -183,40 +226,83 @@ function AdminFeedback() {
         )}
 
         <div className={`transition-opacity duration-500 ${isLoading ? 'opacity-0' : 'opacity-100'}`}>
+          
+          {/* 🌟 Tab แยกหน้า Feedback (Sentiment) vs Repair (Maintenance) */}
+          <div className="flex flex-wrap gap-3 mb-6">
+            <button
+              onClick={() => handleTabChange('feedback')}
+              className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
+                activeTab === 'feedback'
+                  ? 'bg-[#2C3E50] text-white shadow-md scale-[1.02]'
+                  : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
+              }`}
+            >
+              <span>Sentiment Feedback</span>
+              <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'feedback' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'}`}>
+                {generalCount}
+              </span>
+            </button>
+
+            <button
+              onClick={() => handleTabChange('repair')}
+              className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
+                activeTab === 'repair'
+                  ? 'bg-[#D35400] text-white shadow-md scale-[1.02]'
+                  : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
+              }`}
+            >
+              <span>Repair Requests (แจ้งซ่อม)</span>
+              <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'repair' ? 'bg-white/20 text-white' : 'bg-orange-100 text-orange-700'}`}>
+                {repairCount}
+              </span>
+            </button>
+          </div>
+
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 sm:mb-8 gap-4">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A1A1A] whitespace-nowrap">Feedback Center</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1A1A1A] whitespace-nowrap">
+              {activeTab === 'feedback' ? 'Feedback Center (Sentiment)' : 'Maintenance & Repair Center'}
+            </h1>
             
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 bg-white p-2 sm:p-3 rounded-lg shadow-sm border border-gray-300 w-full md:w-auto">
               
               <div className="flex items-center gap-2 flex-1 sm:flex-none">
                 <label className="font-bold text-gray-700 text-sm sm:text-base hidden sm:block">Month:</label>
-                <select value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[130px] text-sm sm:text-base disabled:bg-gray-100 disabled:cursor-not-allowed">
+                <select value={filterMonth} onChange={(e) => setFilterMonth(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[130px] text-sm sm:text-base">
                   <option value="">-- All Months --</option>
                   {generateMonthOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
               </div>
 
               <div className="flex items-center gap-2 flex-1 sm:flex-none">
-                <label className="font-bold text-gray-700 text-sm sm:text-base hidden sm:block ml-1">Status:</label>
-                <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[130px] text-sm sm:text-base disabled:bg-gray-100 disabled:cursor-not-allowed">
-                  <option value="">-- All Types --</option>
-                  <option value="POSITIVE">Positive</option>
-                  <option value="NEGATIVE">Negative</option>
-                  <option value="REPAIR">Repair</option>
-                  <option value="NEUTRAL">Neutral</option>
-                </select>
+                <label className="font-bold text-gray-700 text-sm sm:text-base hidden sm:block ml-1">
+                  {activeTab === 'feedback' ? 'Sentiment:' : 'Severity:'}
+                </label>
+                {activeTab === 'feedback' ? (
+                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[140px] text-sm sm:text-base">
+                    <option value="">-- All Sentiments --</option>
+                    <option value="POSITIVE">Positive</option>
+                    <option value="NEGATIVE">Negative</option>
+                    <option value="NEUTRAL">Neutral</option>
+                  </select>
+                ) : (
+                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[160px] text-sm sm:text-base">
+                    <option value="">-- All Repair Levels --</option>
+                    <option value="MAJOR">Major (ซ่อมหนัก / นาน)</option>
+                    <option value="MINOR">Minor (ซ่อมเบา / เร็ว)</option>
+                  </select>
+                )}
               </div>
 
               <div className="flex items-center gap-2 flex-1 sm:flex-none">
                 <label className="font-bold text-gray-700 text-sm sm:text-base hidden sm:block ml-1">Room:</label>
-                <select value={filterRoom} onChange={(e) => setFilterRoom(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[110px] text-sm sm:text-base disabled:bg-gray-100 disabled:cursor-not-allowed">
+                <select value={filterRoom} onChange={(e) => setFilterRoom(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[110px] text-sm sm:text-base">
                   <option value="">-- All Rooms --</option>
                   {roomNames.map((room) => <option key={room} value={room}>Room {room}</option>)}
                 </select>
               </div>
 
               {(filterMonth || filterStatus || filterRoom) && (
-                <button onClick={() => { setFilterMonth(''); setFilterStatus(''); setFilterRoom(''); }} disabled={isLoading} className="text-sm text-red-500 font-bold px-2 py-1 hover:bg-red-50 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                <button onClick={() => { setFilterMonth(''); setFilterStatus(''); setFilterRoom(''); }} disabled={isLoading} className="text-sm text-red-500 font-bold px-2 py-1 hover:bg-red-50 rounded transition-colors">
                   Clear Filters
                 </button>
               )}
@@ -224,42 +310,59 @@ function AdminFeedback() {
           </div>
 
           <div className="mb-4 text-gray-600 font-medium text-sm sm:text-base">
-            Showing {isLoading ? '0' : filteredFeedbacks.length} feedbacks
+            Showing {isLoading ? '0' : filteredFeedbacks.length} {activeTab === 'feedback' ? 'feedbacks' : 'repair requests'}
           </div>
 
           {!isLoading && filteredFeedbacks.length === 0 ? (
             <div className="text-center py-16 sm:py-20 bg-white rounded-xl shadow-sm border border-dashed border-gray-400 mx-2 sm:mx-0">
-              <p className="text-gray-400 text-base sm:text-lg">No feedback available for this filter.</p>
+              <p className="text-gray-400 text-base sm:text-lg">
+                {activeTab === 'feedback' ? 'No feedback available for this filter.' : 'No repair requests found for this filter.'}
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 min-h-[300px]">
-              {filteredFeedbacks.map((fb) => (
-                <div key={fb.id} className="bg-white p-5 sm:p-6 rounded-xl shadow-md border-t-4 border-[#8FAFC1] flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-center border-b pb-2 sm:pb-3 mb-3 sm:mb-4">
-                      <h3 className="text-lg sm:text-xl font-bold text-gray-800">Room {fb.room}</h3>
-                      {/* 🌟 แสดงวันที่แบบไม่มี uppercase ครอบ */}
-                      <span className="text-[9px] sm:text-[10px] text-gray-400 font-medium">{formatDateTime(fb.created_at)}</span>
+              {filteredFeedbacks.map((fb) => {
+                const st = cardStatuses[fb.id];
+                const borderColor = activeTab === 'repair'
+                  ? (st?.repairLevel === 'MAJOR' ? 'border-red-500' : 'border-amber-500')
+                  : 'border-[#8FAFC1]';
+
+                return (
+                  <div key={fb.id} className={`bg-white p-5 sm:p-6 rounded-xl shadow-md border-t-4 ${borderColor} flex flex-col justify-between`}>
+                    <div>
+                      <div className="flex justify-between items-center border-b pb-2 sm:pb-3 mb-3 sm:mb-4">
+                        <h3 className="text-lg sm:text-xl font-bold text-gray-800">Room {fb.room}</h3>
+                        <span className="text-[9px] sm:text-[10px] text-gray-400 font-medium">{formatDateTime(fb.created_at)}</span>
+                      </div>
+                      <p className="text-gray-700 text-sm sm:text-base leading-relaxed italic">"{fb.comment}"</p>
                     </div>
-                    <p className="text-gray-700 text-sm sm:text-base leading-relaxed italic">"{fb.comment}"</p>
+
+                    <div className="mt-4 sm:mt-6 pt-2 sm:pt-3 border-t border-gray-100 flex flex-wrap gap-2 items-center">
+                      {/* ป้าย Sentiment (Positive / Negative / Neutral) */}
+                      <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${st?.sentimentColor || 'bg-gray-100 text-gray-400'}`}>
+                        SENTIMENT: {st ? st.sentiment : 'ANALYZING...'}
+                      </span>
+
+                      {/* ป้ายระดับงานซ่อม (แสดงเมื่อเป็นเคสแจ้งซ่อม) */}
+                      {st?.isRepair && (
+                        <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${st.repairColor}`}>
+                          {st.repairText}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="mt-4 sm:mt-6 pt-2 sm:pt-3 border-t border-gray-100 flex justify-between items-center">
-                     <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${cardStatuses[fb.id]?.color || 'bg-gray-100 text-gray-400'}`}>
-                        STATUS: {cardStatuses[fb.id] ? cardStatuses[fb.id].label : 'ANALYZING...'}
-                     </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           <div className="flex justify-center mt-8 sm:mt-12">
             <button 
-              onClick={() => navigate('/admin/feedback/dashboard')}
+              onClick={() => navigate('/admin/feedback/dashboard', { state: { initialTab: activeTab } })}
               disabled={isLoading || feedbacks.length === 0}
               className={`w-full sm:w-auto py-3 px-16 rounded font-bold transition-all shadow-md ${(isLoading || feedbacks.length === 0) ? 'bg-gray-300 text-gray-500 cursor-not-allowed border border-gray-400' : 'bg-[#1A1A1A] hover:bg-gray-800 text-white active:scale-95'}`}
             >
-              Dashboard
+              View Overview Dashboard
             </button>
           </div>
         </div>

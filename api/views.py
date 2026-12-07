@@ -18,6 +18,7 @@ from nltk.sentiment import SentimentIntensityAnalyzer
 import nltk
 import os
 import joblib 
+import difflib
 
 # ==========================================
 # 1. ฟังก์ชันสำหรับระบบ Login
@@ -298,31 +299,21 @@ class SentimentAnalysisView(APIView):
         if not text:
             return Response({'error': 'ไม่พบข้อความ'}, status=400)
 
-        sia = SentimentIntensityAnalyzer()
-        score = sia.polarity_scores(text)
-        compound = score['compound']
-        text_lower = text.lower()
+        # 1. ทำความสะอาดข้อความและแก้คำพิมพ์ผิด (Typo Normalization)
+        # ลดตัวอักษรที่พิมพ์ลากยาวเกิน 2 ตัว เช่น "goooood" -> "good", "faaaast" -> "faast"
+        cleaned_text = re.sub(r'(.)\1{2,}', r'\1\1', text.lower())
 
-        # 1. วิเคราะห์อารมณ์ความรู้สึก (Sentiment) เฉพาะ 3 ค่ามาตรฐาน
-        positive_keywords = ['fast', 'good', 'great', 'awesome', 'amazing', 'excellent', 'love', 'best', 'clean', 'nice', 'thank']
-        negative_keywords = ['bad', 'slow', 'terrible', 'worst', 'awful', 'dirty', 'noisy', 'rude', 'angry', 'disappointed']
+        positive_keywords = [
+            'fast', 'good', 'great', 'awesome', 'amazing', 'excellent',
+            'love', 'best', 'clean', 'nice', 'thank', 'helpful', 'friendly'
+        ]
+        negative_keywords = [
+            'bad', 'slow', 'terrible', 'worst', 'awful', 'dirty',
+            'noisy', 'rude', 'angry', 'disappointed', 'horrible'
+        ]
 
-        has_positive = any(k in text_lower for k in positive_keywords)
-        has_negative = any(k in text_lower for k in negative_keywords)
-
-        if has_negative or compound <= -0.3:
-            sentiment_label = "Negative"
-            sentiment_text = "🔴 เชิงลบ (Negative)"
-        elif has_positive or compound >= 0.3:
-            sentiment_label = "Positive"
-            sentiment_text = "🟢 เชิงบวก (Positive)"
-        else:
-            sentiment_label = "Neutral"
-            sentiment_text = "⚪ ทั่วไป (Neutral)"
-
-        # 2. วิเคราะห์การแจ้งซ่อม (Repair) แยกเป็น 4 ระดับ
         major_long_keywords = [
-            'aircon', 'air condition', 'ac ', 'a/c', 'leak', 'leaking', 'plumbing',
+            'aircon', 'air condition', ' ac ', 'a/c', 'leak', 'leaking', 'plumbing',
             'pipe', 'electrical', 'wiring', 'water heater', 'heater',
             'fridge', 'refrigerator', 'flood', 'roof', 'ceiling', 'sewage'
         ]
@@ -337,16 +328,60 @@ class SentimentAnalysisView(APIView):
             'faucet', 'tap', 'battery', 'handle', 'repair', 'fix', 'broken', 'not working', 'water'
         ]
 
-        if any(k in text_lower for k in major_long_keywords):
+        # รวมคำเดี่ยวยาว >= 4 ตัวอักษรสำหรับเทียบแก้คำผิด (กันคำที่อาจซ้อนทับคำทั่วไป เช่น light/night)
+        ambiguous_words = {'water', 'light', 'paint', 'power', 'lock', 'table', 'chair', 'pipe'}
+        single_word_vocab = [
+            w for w in (
+                positive_keywords + negative_keywords +
+                major_long_keywords + major_quick_keywords +
+                minor_long_keywords + minor_quick_keywords
+            )
+            if ' ' not in w and len(w) >= 4 and w not in ambiguous_words
+        ]
+
+        # เทียบแก้คำพิมพ์ผิดที่คล้าย >= 82% (เช่น "fasrt" -> "fast" = 88.9%)
+        tokens = re.findall(r"[a-z0-9'/-]+", cleaned_text)
+        corrected_tokens = []
+        for token in tokens:
+            if len(token) >= 4 and token not in single_word_vocab:
+                matches = difflib.get_close_matches(token, single_word_vocab, n=1, cutoff=0.82)
+                if matches:
+                    corrected_tokens.append(matches[0])
+                    continue
+            corrected_tokens.append(token)
+
+        normalized_text = " ".join(corrected_tokens)
+        padded_text = f" {normalized_text} "
+
+        # 2. วิเคราะห์อารมณ์ความรู้สึก (Sentiment) เฉพาะ 3 ค่ามาตรฐาน
+        sia = SentimentIntensityAnalyzer()
+        score = sia.polarity_scores(normalized_text)
+        compound = score['compound']
+
+        has_positive = any(k in padded_text for k in positive_keywords)
+        has_negative = any(k in padded_text for k in negative_keywords)
+
+        if has_negative or compound <= -0.3:
+            sentiment_label = "Negative"
+            sentiment_text = "🔴 เชิงลบ (Negative)"
+        elif has_positive or compound >= 0.3:
+            sentiment_label = "Positive"
+            sentiment_text = "🟢 เชิงบวก (Positive)"
+        else:
+            sentiment_label = "Neutral"
+            sentiment_text = "⚪ ทั่วไป (Neutral)"
+
+        # 3. วิเคราะห์การแจ้งซ่อม (Repair) แยกเป็น 4 ระดับ
+        if any(k in padded_text for k in major_long_keywords):
             is_repair = True
             repair_level = "Major / Long-Term"
-        elif any(k in text_lower for k in major_quick_keywords):
+        elif any(k in padded_text for k in major_quick_keywords):
             is_repair = True
             repair_level = "Major / Quick Fix"
-        elif any(k in text_lower for k in minor_long_keywords):
+        elif any(k in padded_text for k in minor_long_keywords):
             is_repair = True
             repair_level = "Minor / Long-Term"
-        elif any(k in text_lower for k in minor_quick_keywords):
+        elif any(k in padded_text for k in minor_quick_keywords):
             is_repair = True
             repair_level = "Minor / Quick Fix"
         else:
@@ -358,7 +393,8 @@ class SentimentAnalysisView(APIView):
             'sentiment_label': sentiment_label,
             'score': compound,
             'is_repair': is_repair,
-            'repair_level': repair_level
+            'repair_level': repair_level,
+            'normalized_text': normalized_text
         })
 # ==========================================
 # 🌟 ระบบโหลดโมเดล Machine Learning

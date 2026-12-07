@@ -288,7 +288,7 @@ class PassportOCRView(APIView):
             return Response({'error': f'การประมวลผลผิดพลาด: {str(e)}'}, status=500)
 
 # ==========================================
-# 🌟 ระบบ Sentiment Analysis & Repair Classification (แยก 2 มิติ)
+# 🌟 ระบบ Sentiment Analysis & 4-Level Repair Classification
 # ==========================================
 nltk.download('vader_lexicon', quiet=True)
 
@@ -320,39 +320,46 @@ class SentimentAnalysisView(APIView):
             sentiment_label = "Neutral"
             sentiment_text = "⚪ ทั่วไป (Neutral)"
 
-        # 2. วิเคราะห์การแจ้งซ่อม (Repair) และแยกระดับ ซ่อมหนัก/นาน vs ซ่อมเบา/เร็ว
-        major_repair_keywords = [
+        # 2. วิเคราะห์การแจ้งซ่อม (Repair) แยกเป็น 4 ระดับ
+        major_long_keywords = [
             'aircon', 'air condition', 'ac ', 'a/c', 'leak', 'leaking', 'plumbing',
-            'pipe', 'electrical', 'power', 'wiring', 'water heater', 'heater',
-            'fridge', 'refrigerator', 'flood', 'roof', 'ceiling', 'clogged', 'sewage', 'broken door'
+            'pipe', 'electrical', 'wiring', 'water heater', 'heater',
+            'fridge', 'refrigerator', 'flood', 'roof', 'ceiling', 'sewage'
         ]
-        minor_repair_keywords = [
-            'bulb', 'light', 'lamp', 'key', 'lock', 'wifi', 'wi-fi', 'internet',
-            'faucet', 'tap', 'remote', 'battery', 'handle', 'curtain', 'chair',
-            'table', 'repair', 'fix', 'broken', 'not working', 'water'
+        major_quick_keywords = [
+            'power', 'breaker', 'clogged', 'toilet', 'drain', 'broken door', 'door lock', 'lock'
+        ]
+        minor_long_keywords = [
+            'paint', 'curtain', 'furniture', 'bed', 'mattress', 'table', 'chair', 'cabinet', 'remote'
+        ]
+        minor_quick_keywords = [
+            'bulb', 'light', 'lamp', 'key', 'wifi', 'wi-fi', 'internet',
+            'faucet', 'tap', 'battery', 'handle', 'repair', 'fix', 'broken', 'not working', 'water'
         ]
 
-        is_major = any(k in text_lower for k in major_repair_keywords)
-        is_minor = any(k in text_lower for k in minor_repair_keywords)
-
-        if is_major:
+        if any(k in text_lower for k in major_long_keywords):
             is_repair = True
-            repair_level = "Major" # ซ่อมหนัก / ซ่อมนาน
-        elif is_minor:
+            repair_level = "Major / Long-Term"
+        elif any(k in text_lower for k in major_quick_keywords):
             is_repair = True
-            repair_level = "Minor" # ซ่อมเบา / ซ่อมเร็ว
+            repair_level = "Major / Quick Fix"
+        elif any(k in text_lower for k in minor_long_keywords):
+            is_repair = True
+            repair_level = "Minor / Long-Term"
+        elif any(k in text_lower for k in minor_quick_keywords):
+            is_repair = True
+            repair_level = "Minor / Quick Fix"
         else:
             is_repair = False
             repair_level = "None"
 
         return Response({
             'sentiment': sentiment_text,
-            'sentiment_label': sentiment_label, # Positive, Negative, Neutral
+            'sentiment_label': sentiment_label,
             'score': compound,
             'is_repair': is_repair,
-            'repair_level': repair_level        # Major, Minor, None
+            'repair_level': repair_level
         })
-
 # ==========================================
 # 🌟 ระบบโหลดโมเดล Machine Learning
 # ==========================================

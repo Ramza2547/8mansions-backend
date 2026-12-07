@@ -10,7 +10,6 @@ function AdminFeedbackDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   
-  // 🌟 แยก Tab ระหว่าง Sentiment Overview และ Repair Overview
   const [activeTab, setActiveTab] = useState(location.state?.initialTab === 'repair' ? 'repair' : 'sentiment');
 
   const [allFeedbacks, setAllFeedbacks] = useState([]);
@@ -20,13 +19,17 @@ function AdminFeedbackDashboard() {
   const [analyzedFeedbacks, setAnalyzedFeedbacks] = useState([]); 
   const [selectedSlice, setSelectedSlice] = useState(null); 
 
-  // Chart & Summary สำหรับ Sentiment (3 ค่า: Positive, Negative, Neutral)
   const [sentimentChartData, setSentimentChartData] = useState(null);
   const [sentimentMetrics, setSentimentMetrics] = useState({ total: 0, top: '-' });
 
-  // Chart & Summary สำหรับ Repair (2 ระดับ: Major, Minor)
   const [repairChartData, setRepairChartData] = useState(null);
-  const [repairMetrics, setRepairMetrics] = useState({ total: 0, major: 0, minor: 0 });
+  const [repairMetrics, setRepairMetrics] = useState({
+    total: 0,
+    majorLong: 0,
+    majorQuick: 0,
+    minorLong: 0,
+    minorQuick: 0
+  });
 
   const SENTIMENT_COLORS = {
     'Positive': '#2ECC71',
@@ -35,8 +38,10 @@ function AdminFeedbackDashboard() {
   };
 
   const REPAIR_COLORS = {
-    'Major (ซ่อมหนัก/นาน)': '#E74C3C',
-    'Minor (ซ่อมเบา/เร็ว)': '#F39C12'
+    'Major / Long-Term': '#E74C3C',
+    'Major / Quick Fix': '#E67E22',
+    'Minor / Long-Term': '#9B59B6',
+    'Minor / Quick Fix': '#F1C40F'
   };
 
   useEffect(() => {
@@ -70,13 +75,18 @@ function AdminFeedbackDashboard() {
         setRepairChartData(null);
         setAnalyzedFeedbacks([]);
         setSentimentMetrics({ total: 0, top: '-' });
-        setRepairMetrics({ total: 0, major: 0, minor: 0 });
+        setRepairMetrics({ total: 0, majorLong: 0, majorQuick: 0, minorLong: 0, minorQuick: 0 });
         setIsAnalyzing(false);
         return;
       }
 
       let sCounts = { Positive: 0, Negative: 0, Neutral: 0 };
-      let rCounts = { 'Major (ซ่อมหนัก/นาน)': 0, 'Minor (ซ่อมเบา/เร็ว)': 0 };
+      let rCounts = {
+        'Major / Long-Term': 0,
+        'Major / Quick Fix': 0,
+        'Minor / Long-Term': 0,
+        'Minor / Quick Fix': 0
+      };
       let tempAnalyzed = []; 
 
       try {
@@ -90,20 +100,13 @@ function AdminFeedbackDashboard() {
           const isRepair = Boolean(res.data.is_repair);
           const repairLevel = res.data.repair_level || 'None';
 
-          if (sCounts[sentimentLabel] !== undefined) {
-            sCounts[sentimentLabel]++;
-          } else {
-            sCounts.Neutral++;
-          }
-
-          let repairCategory = null;
-          if (isRepair) {
-            if (repairLevel === 'Major') {
-              repairCategory = 'Major (ซ่อมหนัก/นาน)';
-              rCounts[repairCategory]++;
-            } else if (repairLevel === 'Minor') {
-              repairCategory = 'Minor (ซ่อมเบา/เร็ว)';
-              rCounts[repairCategory]++;
+          if (isRepair && rCounts[repairLevel] !== undefined) {
+            rCounts[repairLevel]++;
+          } else if (!isRepair) {
+            if (sCounts[sentimentLabel] !== undefined) {
+              sCounts[sentimentLabel]++;
+            } else {
+              sCounts.Neutral++;
             }
           }
 
@@ -111,11 +114,11 @@ function AdminFeedbackDashboard() {
             ...filtered[index], 
             sentimentCategory: sentimentLabel,
             isRepair,
-            repairCategory
+            repairCategory: isRepair ? repairLevel : null
           }); 
         });
 
-        // 1. สร้างข้อมูลกราฟ Sentiment (3 ค่าเท่านั้น)
+        // 1. กราฟ Sentiment (เฉพาะที่ไม่ใช่ Repair)
         const sLabels = [];
         const sValues = [];
         const sColors = [];
@@ -127,6 +130,7 @@ function AdminFeedbackDashboard() {
           }
         });
 
+        const totalSentiment = sCounts.Positive + sCounts.Negative + sCounts.Neutral;
         setSentimentChartData(sValues.length > 0 ? {
           labels: sLabels,
           datasets: [{
@@ -140,15 +144,15 @@ function AdminFeedbackDashboard() {
 
         const topSentiment = Object.keys(sCounts).reduce((a, b) => sCounts[a] > sCounts[b] ? a : b);
         setSentimentMetrics({
-          total: filtered.length,
+          total: totalSentiment,
           top: sCounts[topSentiment] === 0 ? '-' : topSentiment
         });
 
-        // 2. สร้างข้อมูลกราฟ Repair (ซ่อมหนัก/นาน vs ซ่อมเบา/เร็ว)
+        // 2. กราฟ Repair (4 ระดับ)
         const rLabels = [];
         const rValues = [];
         const rColors = [];
-        ['Major (ซ่อมหนัก/นาน)', 'Minor (ซ่อมเบา/เร็ว)'].forEach(key => {
+        Object.keys(rCounts).forEach(key => {
           if (rCounts[key] > 0) {
             rLabels.push(key);
             rValues.push(rCounts[key]);
@@ -156,6 +160,7 @@ function AdminFeedbackDashboard() {
           }
         });
 
+        const totalRepair = Object.values(rCounts).reduce((a, b) => a + b, 0);
         setRepairChartData(rValues.length > 0 ? {
           labels: rLabels,
           datasets: [{
@@ -168,9 +173,11 @@ function AdminFeedbackDashboard() {
         } : null);
 
         setRepairMetrics({
-          total: rCounts['Major (ซ่อมหนัก/นาน)'] + rCounts['Minor (ซ่อมเบา/เร็ว)'],
-          major: rCounts['Major (ซ่อมหนัก/นาน)'],
-          minor: rCounts['Minor (ซ่อมเบา/เร็ว)']
+          total: totalRepair,
+          majorLong: rCounts['Major / Long-Term'],
+          majorQuick: rCounts['Major / Quick Fix'],
+          minorLong: rCounts['Minor / Long-Term'],
+          minorQuick: rCounts['Minor / Quick Fix']
         });
 
         setAnalyzedFeedbacks(tempAnalyzed);
@@ -219,8 +226,8 @@ function AdminFeedbackDashboard() {
   const drilldownItems = analyzedFeedbacks.filter(fb => {
     if (!selectedSlice) return false;
     return activeTab === 'sentiment'
-      ? fb.sentimentCategory === selectedSlice
-      : fb.repairCategory === selectedSlice;
+      ? (!fb.isRepair && fb.sentimentCategory === selectedSlice)
+      : (fb.isRepair && fb.repairCategory === selectedSlice);
   });
 
   return (
@@ -246,7 +253,6 @@ function AdminFeedbackDashboard() {
       <div className="flex-1 flex flex-col items-center p-4 sm:p-8">
         <div className="bg-white p-6 sm:p-10 rounded-2xl shadow-xl w-full max-w-6xl">
           
-          {/* 🌟 Tab แยกหน้า Dashboard */}
           <div className="flex flex-wrap gap-3 mb-6">
             <button
               onClick={() => handleTabSwitch('sentiment')}
@@ -256,7 +262,7 @@ function AdminFeedbackDashboard() {
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
-              Sentiment Overview (Positive / Negative / Neutral)
+              Sentiment Overview
             </button>
             <button
               onClick={() => handleTabSwitch('repair')}
@@ -266,7 +272,7 @@ function AdminFeedbackDashboard() {
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
-              Repair Overview (ซ่อมเบา-เร็ว / ซ่อมหนัก-นาน)
+              Repair Overview
             </button>
           </div>
 
@@ -323,10 +329,10 @@ function AdminFeedbackDashboard() {
                       maintainAspectRatio: false,
                       onClick: handleChartClick, 
                       plugins: {
-                        legend: { position: 'bottom', labels: { font: { size: 14, weight: 'bold' }, padding: 20 } },
+                        legend: { position: 'bottom', labels: { font: { size: 13, weight: 'bold' }, padding: 16 } },
                         tooltip: { 
-                          titleFont: { size: 16 }, 
-                          bodyFont: { size: 14 },
+                          titleFont: { size: 15 }, 
+                          bodyFont: { size: 13 },
                           callbacks: { 
                             label: function(context) {
                               let label = context.label || '';
@@ -362,18 +368,22 @@ function AdminFeedbackDashboard() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-red-50 border border-red-200 p-4 rounded-xl shadow-sm flex flex-col justify-center items-center">
-                      <span className="text-red-600 font-bold text-sm">Major (ซ่อมหนัก/นาน)</span>
-                      <span className="text-2xl font-extrabold mt-1 text-red-700">
-                        {repairMetrics.major} Cases
-                      </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-red-50 border border-red-200 p-3 rounded-xl shadow-sm flex flex-col justify-center items-center">
+                      <span className="text-red-600 font-bold text-xs">Major / Long-Term</span>
+                      <span className="text-xl font-extrabold mt-1 text-red-700">{repairMetrics.majorLong} Cases</span>
                     </div>
-                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl shadow-sm flex flex-col justify-center items-center">
-                      <span className="text-amber-700 font-bold text-sm">Minor (ซ่อมเบา/เร็ว)</span>
-                      <span className="text-2xl font-extrabold mt-1 text-amber-800">
-                        {repairMetrics.minor} Cases
-                      </span>
+                    <div className="bg-orange-50 border border-orange-200 p-3 rounded-xl shadow-sm flex flex-col justify-center items-center">
+                      <span className="text-orange-600 font-bold text-xs">Major / Quick Fix</span>
+                      <span className="text-xl font-extrabold mt-1 text-orange-700">{repairMetrics.majorQuick} Cases</span>
+                    </div>
+                    <div className="bg-purple-50 border border-purple-200 p-3 rounded-xl shadow-sm flex flex-col justify-center items-center">
+                      <span className="text-purple-600 font-bold text-xs">Minor / Long-Term</span>
+                      <span className="text-xl font-extrabold mt-1 text-purple-700">{repairMetrics.minorLong} Cases</span>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl shadow-sm flex flex-col justify-center items-center">
+                      <span className="text-amber-700 font-bold text-xs">Minor / Quick Fix</span>
+                      <span className="text-xl font-extrabold mt-1 text-amber-800">{repairMetrics.minorQuick} Cases</span>
                     </div>
                   </div>
                 )}
@@ -404,11 +414,6 @@ function AdminFeedbackDashboard() {
                               </span>
                             </div>
                             <p className="text-gray-600 italic">"{fb.comment}"</p>
-                            {activeTab === 'repair' && (
-                              <span className="inline-block mt-2 text-[10px] font-bold px-2 py-0.5 rounded bg-gray-200 text-gray-700">
-                                Tenant Mood: {fb.sentimentCategory}
-                              </span>
-                            )}
                           </div>
                         ))}
                       </div>

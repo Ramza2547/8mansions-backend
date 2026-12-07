@@ -6,7 +6,6 @@ function AdminFeedback() {
   const navigate = useNavigate();
   const [feedbacks, setFeedbacks] = useState([]);
   
-  // 🌟 แยก Tab ระหว่าง Feedback (อารมณ์) และ Repair (แจ้งซ่อม)
   const [activeTab, setActiveTab] = useState('feedback'); // 'feedback' | 'repair'
 
   const [filterMonth, setFilterMonth] = useState(''); 
@@ -22,6 +21,25 @@ function AdminFeedback() {
   const retryCount = useRef(0);
 
   const roomNames = ['A1', 'B1', 'C1', 'D1', 'A2', 'B2', 'C2', 'D2'];
+
+  const REPAIR_BADGE_STYLES = {
+    'Major / Long-Term': {
+      badge: 'bg-red-100 text-red-700 border border-red-300',
+      border: 'border-red-500'
+    },
+    'Major / Quick Fix': {
+      badge: 'bg-orange-100 text-orange-700 border border-orange-300',
+      border: 'border-orange-500'
+    },
+    'Minor / Long-Term': {
+      badge: 'bg-purple-100 text-purple-700 border border-purple-300',
+      border: 'border-purple-500'
+    },
+    'Minor / Quick Fix': {
+      badge: 'bg-amber-100 text-amber-800 border border-amber-300',
+      border: 'border-amber-500'
+    }
+  };
 
   useEffect(() => { 
     fetchFeedbacks(); 
@@ -65,33 +83,20 @@ function AdminFeedback() {
            else if (sLabel === "NEGATIVE") sColor = "bg-red-100 text-red-700";
 
            const isRepair = Boolean(res.data.is_repair);
-           const rLevel = (res.data.repair_level || 'None').toUpperCase(); // MAJOR | MINOR | NONE
-           let rColor = "";
-           let rText = "";
-           if (rLevel === "MAJOR") {
-             rColor = "bg-red-100 text-red-700 border border-red-300";
-             rText = "MAJOR (ซ่อมหนัก / นาน)";
-           } else if (rLevel === "MINOR") {
-             rColor = "bg-amber-100 text-amber-800 border border-amber-300";
-             rText = "MINOR (ซ่อมเบา / เร็ว)";
-           }
+           const rLevel = res.data.repair_level || 'None';
 
            statuses[fb.id] = { 
              sentiment: sLabel, 
              sentimentColor: sColor,
              isRepair,
-             repairLevel: rLevel,
-             repairColor: rColor,
-             repairText: rText
+             repairLevel: rLevel
            };
         } catch(e) {
            statuses[fb.id] = { 
              sentiment: "NEUTRAL", 
              sentimentColor: "bg-gray-100 text-gray-400",
              isRepair: false,
-             repairLevel: "NONE",
-             repairColor: "",
-             repairText: ""
+             repairLevel: "None"
            };
         }
       });
@@ -143,20 +148,20 @@ function AdminFeedback() {
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
-    setFilterStatus(''); // รีเซ็ตตัวกรองสถานะเมื่อสลับแท็บ
+    setFilterStatus('');
   };
 
-  // นับจำนวนแต่ละแท็บ
+  // นับจำนวนแยกขาดจากกัน
   const repairCount = feedbacks.filter(fb => cardStatuses[fb.id]?.isRepair).length;
-  const generalCount = feedbacks.length;
+  const sentimentCount = feedbacks.filter(fb => cardStatuses[fb.id] && !cardStatuses[fb.id].isRepair).length;
 
   const filteredFeedbacks = feedbacks.filter(fb => {
     const statusObj = cardStatuses[fb.id];
+    if (!statusObj) return false;
 
-    // กรองตามแท็บ: แท็บ repair แสดงเฉพาะเคสแจ้งซ่อม, แท็บ feedback แสดงความคิดเห็นทั้งหมดในมุมมองอารมณ์
-    if (activeTab === 'repair' && (!statusObj || !statusObj.isRepair)) {
-      return false;
-    }
+    // แยกการ์ด Repair ออกจาก Sentiment ขาดจากกัน
+    if (activeTab === 'feedback' && statusObj.isRepair) return false;
+    if (activeTab === 'repair' && !statusObj.isRepair) return false;
 
     let monthMatch = true;
     if (filterMonth) {
@@ -166,9 +171,7 @@ function AdminFeedback() {
 
     let statusMatch = true;
     if (filterStatus) {
-      if (!statusObj) {
-        statusMatch = false;
-      } else if (activeTab === 'feedback') {
+      if (activeTab === 'feedback') {
         statusMatch = statusObj.sentiment === filterStatus;
       } else {
         statusMatch = statusObj.repairLevel === filterStatus;
@@ -227,34 +230,44 @@ function AdminFeedback() {
 
         <div className={`transition-opacity duration-500 ${isLoading ? 'opacity-0' : 'opacity-100'}`}>
           
-          {/* 🌟 Tab แยกหน้า Feedback (Sentiment) vs Repair (Maintenance) */}
-          <div className="flex flex-wrap gap-3 mb-6">
-            <button
-              onClick={() => handleTabChange('feedback')}
-              className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
-                activeTab === 'feedback'
-                  ? 'bg-[#2C3E50] text-white shadow-md scale-[1.02]'
-                  : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
-              }`}
-            >
-              <span>Sentiment Feedback</span>
-              <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'feedback' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'}`}>
-                {generalCount}
-              </span>
-            </button>
+          {/* 🌟 แถบด้านบน: Tab ซ้าย + ปุ่ม View Overview Dashboard ขวา */}
+          <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 mb-6">
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => handleTabChange('feedback')}
+                className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
+                  activeTab === 'feedback'
+                    ? 'bg-[#2C3E50] text-white shadow-md scale-[1.02]'
+                    : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
+                }`}
+              >
+                <span>Sentiment Feedback</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'feedback' ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-700'}`}>
+                  {sentimentCount}
+                </span>
+              </button>
 
-            <button
-              onClick={() => handleTabChange('repair')}
-              className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
-                activeTab === 'repair'
-                  ? 'bg-[#D35400] text-white shadow-md scale-[1.02]'
-                  : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
-              }`}
+              <button
+                onClick={() => handleTabChange('repair')}
+                className={`px-6 py-3 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-sm flex items-center gap-2 ${
+                  activeTab === 'repair'
+                    ? 'bg-[#D35400] text-white shadow-md scale-[1.02]'
+                    : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-300'
+                }`}
+              >
+                <span>Repair Requests</span>
+                <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'repair' ? 'bg-white/20 text-white' : 'bg-orange-100 text-orange-700'}`}>
+                  {repairCount}
+                </span>
+              </button>
+            </div>
+
+            <button 
+              onClick={() => navigate('/admin/feedback/dashboard', { state: { initialTab: activeTab === 'repair' ? 'repair' : 'sentiment' } })}
+              disabled={isLoading || feedbacks.length === 0}
+              className={`py-3 px-6 rounded-xl font-bold text-sm sm:text-base transition-all shadow-md whitespace-nowrap ${(isLoading || feedbacks.length === 0) ? 'bg-gray-300 text-gray-500 cursor-not-allowed border border-gray-400' : 'bg-[#1A1A1A] hover:bg-gray-800 text-white active:scale-95'}`}
             >
-              <span>Repair Requests (แจ้งซ่อม)</span>
-              <span className={`text-xs px-2 py-0.5 rounded-full ${activeTab === 'repair' ? 'bg-white/20 text-white' : 'bg-orange-100 text-orange-700'}`}>
-                {repairCount}
-              </span>
+              View Overview Dashboard
             </button>
           </div>
 
@@ -275,7 +288,7 @@ function AdminFeedback() {
 
               <div className="flex items-center gap-2 flex-1 sm:flex-none">
                 <label className="font-bold text-gray-700 text-sm sm:text-base hidden sm:block ml-1">
-                  {activeTab === 'feedback' ? 'Sentiment:' : 'Severity:'}
+                  {activeTab === 'feedback' ? 'Sentiment:' : 'Repair Type:'}
                 </label>
                 {activeTab === 'feedback' ? (
                   <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[140px] text-sm sm:text-base">
@@ -285,10 +298,12 @@ function AdminFeedback() {
                     <option value="NEUTRAL">Neutral</option>
                   </select>
                 ) : (
-                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[160px] text-sm sm:text-base">
-                    <option value="">-- All Repair Levels --</option>
-                    <option value="MAJOR">Major (ซ่อมหนัก / นาน)</option>
-                    <option value="MINOR">Minor (ซ่อมเบา / เร็ว)</option>
+                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} disabled={isLoading} className="p-2 border border-gray-300 rounded outline-none cursor-pointer bg-white text-gray-800 font-medium w-full sm:w-auto min-w-[170px] text-sm sm:text-base">
+                    <option value="">-- All Repair Types --</option>
+                    <option value="Major / Long-Term">Major / Long-Term</option>
+                    <option value="Major / Quick Fix">Major / Quick Fix</option>
+                    <option value="Minor / Long-Term">Minor / Long-Term</option>
+                    <option value="Minor / Quick Fix">Minor / Quick Fix</option>
                   </select>
                 )}
               </div>
@@ -323,9 +338,11 @@ function AdminFeedback() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 min-h-[300px]">
               {filteredFeedbacks.map((fb) => {
                 const st = cardStatuses[fb.id];
-                const borderColor = activeTab === 'repair'
-                  ? (st?.repairLevel === 'MAJOR' ? 'border-red-500' : 'border-amber-500')
-                  : 'border-[#8FAFC1]';
+                const repairStyle = REPAIR_BADGE_STYLES[st?.repairLevel] || {
+                  badge: 'bg-gray-100 text-gray-600',
+                  border: 'border-[#8FAFC1]'
+                };
+                const borderColor = activeTab === 'repair' ? repairStyle.border : 'border-[#8FAFC1]';
 
                 return (
                   <div key={fb.id} className={`bg-white p-5 sm:p-6 rounded-xl shadow-md border-t-4 ${borderColor} flex flex-col justify-between`}>
@@ -338,15 +355,13 @@ function AdminFeedback() {
                     </div>
 
                     <div className="mt-4 sm:mt-6 pt-2 sm:pt-3 border-t border-gray-100 flex flex-wrap gap-2 items-center">
-                      {/* ป้าย Sentiment (Positive / Negative / Neutral) */}
-                      <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${st?.sentimentColor || 'bg-gray-100 text-gray-400'}`}>
-                        SENTIMENT: {st ? st.sentiment : 'ANALYZING...'}
-                      </span>
-
-                      {/* ป้ายระดับงานซ่อม (แสดงเมื่อเป็นเคสแจ้งซ่อม) */}
-                      {st?.isRepair && (
-                        <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${st.repairColor}`}>
-                          {st.repairText}
+                      {activeTab === 'feedback' ? (
+                        <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider ${st?.sentimentColor || 'bg-gray-100 text-gray-400'}`}>
+                          SENTIMENT: {st ? st.sentiment : 'ANALYZING...'}
+                        </span>
+                      ) : (
+                        <span className={`text-[9px] sm:text-[10px] px-2 py-1 rounded font-extrabold tracking-wider uppercase ${repairStyle.badge}`}>
+                          REPAIR: {st?.repairLevel}
                         </span>
                       )}
                     </div>
@@ -355,16 +370,6 @@ function AdminFeedback() {
               })}
             </div>
           )}
-
-          <div className="flex justify-center mt-8 sm:mt-12">
-            <button 
-              onClick={() => navigate('/admin/feedback/dashboard', { state: { initialTab: activeTab } })}
-              disabled={isLoading || feedbacks.length === 0}
-              className={`w-full sm:w-auto py-3 px-16 rounded font-bold transition-all shadow-md ${(isLoading || feedbacks.length === 0) ? 'bg-gray-300 text-gray-500 cursor-not-allowed border border-gray-400' : 'bg-[#1A1A1A] hover:bg-gray-800 text-white active:scale-95'}`}
-            >
-              View Overview Dashboard
-            </button>
-          </div>
         </div>
       </div>
     </div>

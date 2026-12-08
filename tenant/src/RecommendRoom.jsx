@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import DatePicker from 'react-datepicker';
@@ -17,10 +17,11 @@ function RecommendRoom() {
     let initialBirthDate2 = null;
     let initialAge = '';
     let initialAge2 = '';
+    let initialGender = 0;
+    let initialGender2 = 1;
 
     const currentYear = new Date().getFullYear();
 
-    // 🌟 รองรับรูปแบบวันที่ที่ส่งมาจาก GuestForm (dd MMMM yyyy หรือ yyyy-mm-dd)
     if (guestFormData && guestFormData.date_of_birth) {
       initialBirthDate = new Date(guestFormData.date_of_birth);
       if (!isNaN(initialBirthDate.getTime())) {
@@ -35,18 +36,24 @@ function RecommendRoom() {
       }
     }
 
-    return { initialBirthDate, initialBirthDate2, initialAge, initialAge2 };
+    if (guestFormData?.gender) {
+      initialGender = guestFormData.gender.toLowerCase() === 'female' ? 1 : 0;
+    }
+    if (guestFormData?.gender_2) {
+      initialGender2 = guestFormData.gender_2.toLowerCase() === 'female' ? 1 : 0;
+    }
+
+    return { initialBirthDate, initialBirthDate2, initialAge, initialAge2, initialGender, initialGender2 };
   };
 
-  const { initialBirthDate, initialBirthDate2, initialAge, initialAge2 } = getInitialData();
+  const { initialBirthDate, initialBirthDate2, initialAge, initialAge2, initialGender, initialGender2 } = getInitialData();
 
   const [birthDate, setBirthDate] = useState(initialBirthDate);
   const [birthDate2, setBirthDate2] = useState(initialBirthDate2);
   
-  // 🎯 อัปเดต State ให้รองรับ 10 ตัวแปร
   const [formData, setFormData] = useState({ 
     age: initialAge, 
-    gender: 0, 
+    gender: initialGender, 
     budget: 15000,
     occupants: hasSecondTenant ? 2 : 1,
     duration: parseInt(leaseDuration),
@@ -56,7 +63,7 @@ function RecommendRoom() {
     vehicle: 0, 
     luggage: 0,
     age2: initialAge2,
-    gender2: 1,
+    gender2: initialGender2,
     occupation2: 1,
     personality2: 0
   });
@@ -98,7 +105,6 @@ function RecommendRoom() {
     setHasSearched(true);
     
     try {
-      // ⚠️ อย่าลืมเช็ค URL ตรงนี้ให้ตรงกับ Backend ของคุณ
       const response = await axios.post('https://eightmansions-backend-1.onrender.com/api/recommend-room/', formData);
       setRooms(response.data.recommended_rooms || []);
       setAiPrediction(response.data.ai_prediction);
@@ -157,7 +163,6 @@ function RecommendRoom() {
         <div className="bg-white p-6 rounded-xl shadow-md w-full max-w-6xl mb-8">
           <form onSubmit={handleSearch} className="flex flex-col gap-6">
             
-            {/* 🎯 SECTION 1: Shared Requirements (ส่วนกลาง) */}
             <div className="bg-blue-50 p-4 rounded-lg border border-blue-100">
               <h2 className="font-bold text-blue-900 mb-3 border-b border-blue-200 pb-2"> Shared Requirements (ความต้องการส่วนกลาง)</h2>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-4">
@@ -205,13 +210,11 @@ function RecommendRoom() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              {/* 🎯 SECTION 2: Tenant 1 Profile */}
               <div className="border border-gray-200 p-4 rounded-lg">
                 <h2 className="font-bold text-[#1A1A1A] mb-3 border-b pb-2"> Tenant 1 Profile</h2>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div className="col-span-2 sm:col-span-1">
                     <label className="block text-gray-700 font-bold mb-1 text-[10px] sm:text-xs">Date of Birth</label>
-                    {/* 🌟 เปลี่ยนเป็น DatePicker */}
                     <DatePicker 
                       selected={birthDate} 
                       onChange={handleDateChange} 
@@ -256,7 +259,6 @@ function RecommendRoom() {
                 </div>
               </div>
 
-              {/* 🎯 SECTION 3: Tenant 2 Profile (Conditional) */}
               <div className={`border p-4 rounded-lg transition-opacity duration-300 ${formData.occupants === 2 ? 'border-green-300 bg-green-50/30 opacity-100' : 'border-dashed border-gray-300 bg-gray-50 opacity-50'}`}>
                 <h2 className={`font-bold mb-3 border-b pb-2 ${formData.occupants === 2 ? 'text-green-800 border-green-200' : 'text-gray-400'}`}>
                 Tenant 2 Profile {formData.occupants === 1 && "(Not Required)"}
@@ -264,7 +266,6 @@ function RecommendRoom() {
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div className="col-span-2 sm:col-span-1">
                     <label className="block text-gray-500 font-bold mb-1 text-[10px] sm:text-xs">Date of Birth</label>
-                    {/* 🌟 เปลี่ยนเป็น DatePicker */}
                     <DatePicker 
                       selected={birthDate2} 
                       onChange={handleDateChange2} 
@@ -311,7 +312,6 @@ function RecommendRoom() {
               </div>
             </div>
 
-            {/* 🎯 Submit Button */}
             <div className="flex justify-center mt-2">
               <button type="submit" disabled={isLoading} className="w-full sm:w-1/3 bg-[#1A1A1A] hover:bg-gray-800 text-white font-bold py-3 rounded-lg shadow-lg transition-colors flex justify-center items-center text-lg">
                 {isLoading ? <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span> : ' Analyze & Find Room'}
@@ -320,7 +320,6 @@ function RecommendRoom() {
           </form>
         </div>
 
-        {/* --- ส่วนแสดงผลลัพธ์การค้นหา (โค้ดเดิม) --- */}
         {hasSearched && aiPrediction && (
           <div className="w-full max-w-6xl mb-6 p-4 bg-[#8FAFC1] bg-opacity-20 border border-[#8FAFC1] rounded-lg flex items-center justify-between animate-fade-in">
             <div>

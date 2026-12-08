@@ -14,12 +14,22 @@ function GuestForm() {
   const [duration, setDuration] = useState('');
   
   const [formData, setFormData] = useState({
-    name: '', nationality: '', date_of_birth: '',
-    lease_start: '', lease_end: '',
-    name_2: '', nationality_2: '', date_of_birth_2: '',
+    name: '',
+    nationality: '',
+    date_of_birth: '',
+    document_no: '',
+    gender: '',
+    phone: '',
+    lease_start: '',
+    lease_end: '',
+    name_2: '',
+    nationality_2: '',
+    date_of_birth_2: '',
+    document_no_2: '',
+    gender_2: '',
+    phone_2: '',
   });
 
-  // 🌟 ฟังก์ชันแปลง Date Object ให้ออกมาเป็น "dd MMMM yyyy"
   const formatDateToDMY = (dateObj) => {
     if (!dateObj || isNaN(dateObj.getTime())) return '';
     return dateObj.toLocaleDateString('en-GB', {
@@ -29,23 +39,19 @@ function GuestForm() {
     });
   };
 
-  // 🌟 ฟังก์ชันแปลง String กลับเป็น Date Object (แก้บั๊กวัน/เดือนสลับกันจาก OCR)
   const parseDMYToDate = (dateStr) => {
     if (!dateStr) return null;
 
-    // 1. กรณีมาจาก OCR เป็น DD/MM/YYYY
     if (dateStr.includes('/')) {
       const [d, m, y] = dateStr.split('/');
       return new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
     }
 
-    // 2. กรณีมาจาก DB เป็น YYYY-MM-DD
     if (dateStr.includes('-')) {
       const [y, m, d] = dateStr.split('-');
       return new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
     }
 
-    // 3. กรณีเป็น dd MMMM yyyy อยู่แล้ว
     const dateObj = new Date(dateStr);
     return isNaN(dateObj.getTime()) ? null : dateObj;
   };
@@ -57,14 +63,17 @@ function GuestForm() {
         name: ocrData.tenant1?.name || '',
         nationality: ocrData.tenant1?.nationality || '',
         date_of_birth: formatDateToDMY(parseDMYToDate(ocrData.tenant1?.date_of_birth)),
+        document_no: ocrData.tenant1?.document_no || '',
+        gender: ocrData.tenant1?.gender || '',
         name_2: ocrData.tenant2?.name || '',
         nationality_2: ocrData.tenant2?.nationality || '',
         date_of_birth_2: formatDateToDMY(parseDMYToDate(ocrData.tenant2?.date_of_birth)),
+        document_no_2: ocrData.tenant2?.document_no || '',
+        gender_2: ocrData.tenant2?.gender || '',
       }));
     }
   }, [ocrData]);
 
-  // 🌟 ฟังก์ชันคำนวณวันหมดสัญญา
   const calculateEndDate = (startDateStr, months) => {
     if (!startDateStr || !months) return '';
     const dateObj = parseDMYToDate(startDateStr);
@@ -126,6 +135,7 @@ function GuestForm() {
         <div className="bg-white p-5 sm:p-8 rounded-lg shadow-xl w-full max-w-lg my-4 sm:my-8">
           <form onSubmit={handleNext} className="flex flex-col gap-4 sm:gap-5">
             
+            {/* Tenant 1 */}
             <div className="p-4 bg-gray-50 border rounded-lg">
               <h3 className="font-bold border-b pb-2 mb-3 text-[#2C3E50] text-sm sm:text-base">Tenant 1 (ผู้เช่าหลัก)</h3>
               <div className="flex flex-col gap-3">
@@ -133,10 +143,27 @@ function GuestForm() {
                   <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Name (ชื่อ-นามสกุล)</label>
                   <input type="text" name="name" placeholder="Name - Surname" required value={formData.name} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
                 </div>
+
                 <div>
-                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
-                  <input type="text" name="nationality" placeholder="Nationality" required value={formData.nationality} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / ID Card No. (เลขพาสปอร์ต / บัตรประชาชน)</label>
+                  <input type="text" name="document_no" placeholder="e.g. AA1234567 or 1100100123456" required value={formData.document_no} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Gender (เพศ)</label>
+                    <select name="gender" required value={formData.gender} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer">
+                      <option value="" disabled>Select Gender</option>
+                      <option value="Male">Male (ชาย)</option>
+                      <option value="Female">Female (หญิง)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
+                    <input type="text" name="nationality" placeholder="Nationality" required value={formData.nationality} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Date of Birth (วันเกิด)</label>
                   <div className="w-full">
@@ -156,6 +183,11 @@ function GuestForm() {
                     />
                   </div>
                 </div>
+
+                <div>
+                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Phone Number (เบอร์โทรศัพท์)</label>
+                  <input type="tel" name="phone" placeholder="e.g. 081-234-5678 or +66 81 234 5678" required value={formData.phone} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                </div>
               </div>
             </div>
 
@@ -164,6 +196,7 @@ function GuestForm() {
               <label htmlFor="checkT2" className="font-bold cursor-pointer text-[#2C3E50] text-sm sm:text-base">Add 2nd Tenant (เพิ่มผู้เช่าคนที่ 2)</label>
             </div>
 
+            {/* Tenant 2 */}
             {hasSecondTenant && (
               <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
                 <h3 className="font-bold text-green-800 border-b pb-2 mb-3 text-sm sm:text-base">Tenant 2 (ผู้เช่าร่วม)</h3>
@@ -172,10 +205,27 @@ function GuestForm() {
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Name (ชื่อ-นามสกุล)</label>
                     <input type="text" name="name_2" placeholder="Name - Surname" required={hasSecondTenant} value={formData.name_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
                   </div>
+
                   <div>
-                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
-                    <input type="text" name="nationality_2" placeholder="Nationality" required={hasSecondTenant} value={formData.nationality_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / ID Card No. (เลขพาสปอร์ต / บัตรประชาชน)</label>
+                    <input type="text" name="document_no_2" placeholder="e.g. AA1234567 or 1100100123456" required={hasSecondTenant} value={formData.document_no_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Gender (เพศ)</label>
+                      <select name="gender_2" required={hasSecondTenant} value={formData.gender_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400 bg-white cursor-pointer">
+                        <option value="" disabled>Select Gender</option>
+                        <option value="Male">Male (ชาย)</option>
+                        <option value="Female">Female (หญิง)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
+                      <input type="text" name="nationality_2" placeholder="Nationality" required={hasSecondTenant} value={formData.nationality_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Date of Birth (วันเกิด)</label>
                     <div className="w-full">
@@ -195,10 +245,16 @@ function GuestForm() {
                       />
                     </div>
                   </div>
+
+                  <div>
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Phone Number (เบอร์โทรศัพท์)</label>
+                    <input type="tel" name="phone_2" placeholder="e.g. 081-234-5678 or +66 81 234 5678" required={hasSecondTenant} value={formData.phone_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                  </div>
                 </div>
               </div>
             )}
 
+            {/* Lease Details */}
             <div className="p-4 bg-blue-50 border border-blue-100 rounded-lg">
               <h3 className="font-bold border-b pb-2 mb-3 text-[#2C3E50] text-sm sm:text-base">Lease Details (ข้อมูลสัญญาเช่า)</h3>
               <div className="flex flex-col gap-3">

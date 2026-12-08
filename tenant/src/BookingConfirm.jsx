@@ -6,15 +6,10 @@ function BookingConfirm() {
   const navigate = useNavigate();
   const location = useLocation();
   
-  // 🎯 รับค่า roomDetails จากหน้า RecommendRoom ให้ชื่อตรงกัน
   const { formData, hasSecondTenant, roomDetails } = location.state || {};
-  
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // State สำหรับ Custom Alert Popup
   const [alertMessage, setAlertMessage] = useState({ show: false, type: '', text: '' });
 
-  // 🌟 ฟังก์ชันบังคับแปลงวันที่ให้เป็น "dd MMMM yyyy" สำหรับแสดงผลบนหน้าจอเท่านั้น
   const formatDateDisplay = (dateStr) => {
     if (!dateStr || dateStr === '-') return '-';
     
@@ -24,34 +19,28 @@ function BookingConfirm() {
     ];
 
     try {
-      // 1. ถ้ามาเป็น dd/mm/yyyy
       if (dateStr.includes('/')) {
         const parts = dateStr.split('/');
         const day = parts[0].padStart(2, '0');
         const monthIndex = parseInt(parts[1], 10) - 1;
         const year = parts[2];
         return `${day} ${monthNames[monthIndex]} ${year}`;
-      } 
-      // 2. ถ้ามาเป็น yyyy-mm-dd
-      else if (dateStr.includes('-')) {
+      } else if (dateStr.includes('-')) {
         const parts = dateStr.split('-');
         const year = parts[0];
         const monthIndex = parseInt(parts[1], 10) - 1;
         const day = parts[2].padStart(2, '0');
         return `${day} ${monthNames[monthIndex]} ${year}`;
       }
-      
-      // 3. ถ้าเป็นรูปแบบอื่น หรือแปลงไว้แล้ว (dd MMMM yyyy) ให้คืนค่าเดิม
       return dateStr;
     } catch (error) {
-      return dateStr; // ถ้า Error คืนค่าเดิม
+      return dateStr;
     }
   };
 
   const handleConfirm = async () => {
     setIsSubmitting(true);
     
-    // 🌟 ฟังก์ชันแปลงรูปแบบวันที่ให้เป็น yyyy-mm-dd ก่อนส่งไป Backend
     const convertToDbDate = (dateStr) => {
       if (!dateStr || dateStr === '-') return null;
       
@@ -61,7 +50,6 @@ function BookingConfirm() {
       ];
 
       try {
-        // 1. กรณีข้อมูลมาแบบ dd MMMM yyyy (รูปแบบใหม่ที่มีการเว้นวรรค)
         if (dateStr.includes(' ') && dateStr.split(' ').length === 3) {
           const parts = dateStr.split(' ');
           const day = parts[0].padStart(2, '0');
@@ -72,14 +60,10 @@ function BookingConfirm() {
             return `${year}-${month}-${day}`;
           }
         }
-        
-        // 2. กรณีข้อมูลยังหลงเหลือแบบ dd/mm/yyyy
         if (dateStr.includes('/')) {
           const [day, month, year] = dateStr.split('/');
           return `${year}-${month}-${day}`;
         }
-
-        // 3. ถ้าเป็น yyyy-mm-dd อยู่แล้ว ก็คืนค่าเดิมกลับไป
         return dateStr;
       } catch (error) {
         return dateStr;
@@ -88,7 +72,6 @@ function BookingConfirm() {
 
     const dataToSubmit = { 
       ...formData, 
-      // 🎯 ดึงเฉพาะ Room_ID ส่งไปให้ Database
       room: roomDetails?.Room_ID || '', 
       date_of_birth: convertToDbDate(formData?.date_of_birth),
       date_of_birth_2: convertToDbDate(formData?.date_of_birth_2),
@@ -100,6 +83,9 @@ function BookingConfirm() {
       dataToSubmit.name_2 = '';
       dataToSubmit.nationality_2 = '';
       dataToSubmit.date_of_birth_2 = null;
+      dataToSubmit.document_no_2 = '';
+      dataToSubmit.gender_2 = '';
+      dataToSubmit.phone_2 = '';
     }
 
     try {
@@ -120,7 +106,6 @@ function BookingConfirm() {
   return (
     <div className="flex flex-col min-h-screen bg-[#F0F0F0] font-sans relative">
       
-      {/* Custom Alert Popup */}
       {alertMessage.show && (
         <div className="fixed inset-0 bg-black bg-opacity-40 flex justify-center items-center z-[110] p-4 animate-fade-in">
           <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-2xl w-full max-w-sm flex flex-col items-center text-center">
@@ -153,40 +138,69 @@ function BookingConfirm() {
         <div className="bg-white p-6 sm:p-10 rounded-xl shadow-xl w-full max-w-lg my-6 animate-fade-in-up">
           <h2 className="text-2xl sm:text-3xl font-bold text-center mb-6 sm:mb-8 text-[#1A1A1A]">Booking Summary</h2>
           
-          <div className="flex flex-col gap-4 text-sm sm:text-lg bg-gray-50 p-4 sm:p-6 rounded-lg border border-gray-100">
+          <div className="flex flex-col gap-4 text-sm sm:text-base bg-gray-50 p-4 sm:p-6 rounded-lg border border-gray-100">
             <div className="flex flex-col border-b pb-2">
               <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Tenant 1 Name</span>
               <span className="text-gray-800 font-semibold truncate">{formData?.name || '-'}</span>
             </div>
             <div className="flex flex-col border-b pb-2">
-              <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Nationality</span>
-              <span className="text-gray-800 font-semibold">{formData?.nationality || '-'}</span>
+              <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Passport / ID Card No.</span>
+              <span className="text-gray-800 font-semibold">{formData?.document_no || '-'}</span>
             </div>
-            <div className="flex flex-col border-b pb-2">
-              <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Date of Birth</span>
-              {/* 🌟 แสดงผลผ่านฟังก์ชัน formatDateDisplay */}
-              <span className="text-gray-800 font-semibold">{formatDateDisplay(formData?.date_of_birth)}</span>
+            <div className="grid grid-cols-2 gap-4 border-b pb-2">
+              <div className="flex flex-col">
+                <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Gender</span>
+                <span className="text-gray-800 font-semibold">{formData?.gender || '-'}</span>
+              </div>
+              <div className="flex flex-col">
+                <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Nationality</span>
+                <span className="text-gray-800 font-semibold">{formData?.nationality || '-'}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4 border-b pb-2">
+              <div className="flex flex-col">
+                <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Date of Birth</span>
+                <span className="text-gray-800 font-semibold">{formatDateDisplay(formData?.date_of_birth)}</span>
+              </div>
+              <div className="flex flex-col">
+                <span className="font-bold text-gray-500 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Phone</span>
+                <span className="text-gray-800 font-semibold">{formData?.phone || '-'}</span>
+              </div>
             </div>
 
             {hasSecondTenant && (
-              <div className="mt-2 pt-2 border-t-2 border-dashed border-gray-200 flex flex-col gap-4">
+              <div className="mt-2 pt-3 border-t-2 border-dashed border-gray-200 flex flex-col gap-4">
                 <div className="flex flex-col border-b pb-2">
                   <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Tenant 2 Name</span>
                   <span className="text-gray-800 font-semibold truncate">{formData?.name_2 || '-'}</span>
                 </div>
                 <div className="flex flex-col border-b pb-2">
-                  <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Nationality (T2)</span>
-                  <span className="text-gray-800 font-semibold">{formData?.nationality_2 || '-'}</span>
+                  <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Passport / ID Card No. (T2)</span>
+                  <span className="text-gray-800 font-semibold">{formData?.document_no_2 || '-'}</span>
                 </div>
-                <div className="flex flex-col border-b pb-2">
-                  <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Date of Birth (T2)</span>
-                  {/* 🌟 แสดงผลผ่านฟังก์ชัน formatDateDisplay */}
-                  <span className="text-gray-800 font-semibold">{formatDateDisplay(formData?.date_of_birth_2)}</span>
+                <div className="grid grid-cols-2 gap-4 border-b pb-2">
+                  <div className="flex flex-col">
+                    <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Gender (T2)</span>
+                    <span className="text-gray-800 font-semibold">{formData?.gender_2 || '-'}</span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Nationality (T2)</span>
+                    <span className="text-gray-800 font-semibold">{formData?.nationality_2 || '-'}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4 border-b pb-2">
+                  <div className="flex flex-col">
+                    <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Date of Birth (T2)</span>
+                    <span className="text-gray-800 font-semibold">{formatDateDisplay(formData?.date_of_birth_2)}</span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="font-bold text-green-700 text-[10px] sm:text-xs uppercase tracking-wider mb-0.5">Phone (T2)</span>
+                    <span className="text-gray-800 font-semibold">{formData?.phone_2 || '-'}</span>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* 🎯 แสดงรายละเอียดห้องพักที่ถูกส่งมาจากหน้า RecommendRoom */}
             <div className="flex flex-col gap-2 bg-orange-50 border border-orange-100 p-4 rounded-lg mt-2">
               <div className="flex justify-between items-center">
                 <span className="font-bold text-orange-800 text-sm sm:text-base">Selected Room:</span>

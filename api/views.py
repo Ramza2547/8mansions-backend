@@ -118,7 +118,7 @@ class HistoryLogViewSet(viewsets.ModelViewSet):
         return queryset
 
 # ==========================================
-# 🌟 ระบบ OCR พาสปอร์ตและบัตรประชาชน (ดึง Document No. + Gender เพิ่ม)
+# 🌟 ระบบ OCR พาสปอร์ตและบัตรประชาชน (ดึง Document No. + Gender + รองรับยศราชการ)
 # ==========================================
 if os.name == 'nt':
     pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
@@ -196,12 +196,32 @@ class PassportOCRView(APIView):
                 dob_formatted = ""
                 document_no = ""
                 gender = ""
+                has_eng_rank = False
                 lines = extracted_text.split('\n')
 
                 # ดึงเลขประจำตัวประชาชนไทย 13 หลัก
                 id_match = re.search(r'\b(\d[\s-]?\d{4}[\s-]?\d{5}[\s-]?\d{2}[\s-]?\d)\b', extracted_text)
                 if id_match:
                     document_no = re.sub(r'[^0-9]', '', id_match.group(1))
+
+                # ชุดคำนำหน้าและยศภาษาอังกฤษบนบัตรประชาชนไทย (ตัดจากด้านหน้าทีละคำโดยต้องมีชื่อตามหลัง)
+                paren_gender_pattern = re.compile(
+                    r'^(\(\s*female\s*\)|\(\s*f\s*\)|\(\s*m\s*\))[\.\s/\-]*(?=[A-Za-z(])',
+                    re.IGNORECASE
+                )
+                prefix_pattern = re.compile(
+                    r'^(female|mr|mrs|miss|ms|master|'
+                    r'acting|pol|gen|lt|maj|col|capt|sub|sgt|cpl|pfc|pvt|const|sen|sr|'
+                    r'adm|vadm|radm|cdr|lcdr|c\.?p\.?o\.?[123]?|p\.?o\.?[123]?|s\.?m\.?[123]?|jg|sea|'
+                    r'acm|am|avm|gp|wg|sqn|ldr|flt|flg|plt|off|f\.?s\.?[123]?|l\.?a\.?c|wo|'
+                    r'l/c|1st|2nd|3rd|dr|prof|m\.?r|m\.?l|m\.?c)'
+                    r'(?:[\.\s/\-]+)(?=[A-Za-z(])',
+                    re.IGNORECASE
+                )
+
+                male_titles = {'mr', 'master', '(m)'}
+                female_titles = {'mrs', 'miss', 'ms', 'female', '(female)', '(f)'}
+                non_rank_titles = male_titles | female_titles | {'dr', 'prof', 'mr', 'ml', 'mc'}
 
                 for i, line in enumerate(lines):
                     dob_match = re.search(r'(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{4})', line, re.IGNORECASE)
@@ -219,17 +239,23 @@ class PassportOCRView(APIView):
                     line_lower = line.lower()
                     if 'name' in line_lower and 'last' not in line_lower and not raw_name:
                         idx = line_lower.find('name')
-                        text_after = line[idx+4:]
+                        text_after = re.sub(r'^[^A-Za-z(]+', '', line[idx+4:]).strip()
 
-                        # ระบุเพศจากคำนำหน้าภาษาอังกฤษก่อนตัดออก
-                        if re.search(r'(?i)\b(mr|master)\b\.?', text_after):
-                            gender = 'Male'
-                        elif re.search(r'(?i)\b(mrs|miss|ms)\b\.?', text_after):
-                            gender = 'Female'
+                        # วนลูปเก็บและตัดคำนำหน้า/ยศทั้งหมดออกจากด้านหน้าชื่อ
+                        while True:
+                            m = paren_gender_pattern.match(text_after) or prefix_pattern.match(text_after)
+                            if not m:
+                                break
+                            token = re.sub(r'[\.\s]', '', m.group(1).lower())
+                            if token in female_titles:
+                                gender = 'Female'
+                            elif token in male_titles and not gender:
+                                gender = 'Male'
+                            elif token not in non_rank_titles:
+                                has_eng_rank = True
+                            text_after = text_after[m.end():].strip()
 
-                        text_after = re.sub(r'(?i)\b(mr|mrs|miss|ms|master)\b\.?', '', text_after)
                         eng_text = re.sub(r'[^A-Za-z\s]', '', text_after).strip()
-                        
                         words = [w for w in eng_text.split() if len(w) >= 2]
                         raw_name = " ".join(words)
                         
@@ -247,7 +273,32 @@ class PassportOCRView(APIView):
                                 if valid_last_names:
                                     raw_last_name = " ".join(words_next)
                                     break
-                
+
+                # หากฝั่งอังกฤษยังระบุเพศไม่ได้ (เช่น เป็นยศทหาร/ตำรวจ/ว่าที่ร้อยตรี) ให้ตรวจฝั่งภาษาไทยเสริม
+                if not gender:
+                    has_thai_rank = False
+                    try:
+                        thai_text = pytesseract.image_to_string(gray_img, lang='tha', config=custom_config)
+                        # อ่านเฉพาะส่วนชื่อด้านบน (ก่อนวันเกิดและที่อยู่) ป้องกันคำจากที่อยู่มาทำให้เพี้ยน
+                        thai_header = re.split(r'เกิดวันที่|ที่อยู่|ศาสนา', thai_text)[0]
+
+                        thai_female_pattern = r'(หญิง|นางสาว|น\.?\s*ส\.?|นาง|ด\.?\s*ญ\.?|เด็กหญิง)'
+                        thai_male_pattern = r'(นาย|ด\.?\s*ช\.?|เด็กชาย)'
+                        thai_rank_pattern = r'(พล\.?[อตท]\.?|พ\.?[อตท]\.?|ร\.?[อตท]\.?|จ\.?ส\.?[อตท]\.?|ส\.?[อตท]\.?|ด\.?ต\.?|น\.?[อตท]\.?|พ\.?จ\.?[อตท]\.?|จ\.?[อตท]\.?|ว่าที่|พลฯ|พลตำรวจ|พลทหาร)'
+
+                        if re.search(thai_female_pattern, thai_header):
+                            gender = 'Female'
+                        elif re.search(thai_male_pattern, thai_header):
+                            gender = 'Male'
+                        elif re.search(thai_rank_pattern, thai_header):
+                            has_thai_rank = True
+                    except Exception:
+                        pass
+
+                    # หากตรวจพบยศทหาร/ตำรวจ แต่ไม่พบคำว่า "หญิง" หรือ "Female" ให้ระบุเป็น Male
+                    if not gender and (has_eng_rank or has_thai_rank):
+                        gender = 'Male'
+
                 full_name = f"{raw_name} {raw_last_name}".strip()
                 full_name = " ".join(full_name.split()).title()
 

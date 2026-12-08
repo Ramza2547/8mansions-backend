@@ -3,6 +3,86 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 
+// รายการรหัสโทรศัพท์ประเทศ (รองรับสัญชาติหลักและประเทศในระบบ OCR)
+const COUNTRY_DIAL_CODES = [
+  { iso: 'TH', name: 'Thailand', dial: '+66' },
+  { iso: 'AU', name: 'Australia', dial: '+61' },
+  { iso: 'AT', name: 'Austria', dial: '+43' },
+  { iso: 'BE', name: 'Belgium', dial: '+32' },
+  { iso: 'BR', name: 'Brazil', dial: '+55' },
+  { iso: 'KH', name: 'Cambodia', dial: '+855' },
+  { iso: 'CA', name: 'Canada', dial: '+1' },
+  { iso: 'CN', name: 'China', dial: '+86' },
+  { iso: 'DK', name: 'Denmark', dial: '+45' },
+  { iso: 'FI', name: 'Finland', dial: '+358' },
+  { iso: 'FR', name: 'France', dial: '+33' },
+  { iso: 'DE', name: 'Germany', dial: '+49' },
+  { iso: 'HK', name: 'Hong Kong', dial: '+852' },
+  { iso: 'IN', name: 'India', dial: '+91' },
+  { iso: 'ID', name: 'Indonesia', dial: '+62' },
+  { iso: 'IE', name: 'Ireland', dial: '+353' },
+  { iso: 'IL', name: 'Israel', dial: '+972' },
+  { iso: 'IT', name: 'Italy', dial: '+39' },
+  { iso: 'JP', name: 'Japan', dial: '+81' },
+  { iso: 'KZ', name: 'Kazakhstan', dial: '+7' },
+  { iso: 'LA', name: 'Laos', dial: '+856' },
+  { iso: 'MY', name: 'Malaysia', dial: '+60' },
+  { iso: 'MM', name: 'Myanmar', dial: '+95' },
+  { iso: 'NL', name: 'Netherlands', dial: '+31' },
+  { iso: 'NZ', name: 'New Zealand', dial: '+64' },
+  { iso: 'NO', name: 'Norway', dial: '+47' },
+  { iso: 'PH', name: 'Philippines', dial: '+63' },
+  { iso: 'PL', name: 'Poland', dial: '+48' },
+  { iso: 'PT', name: 'Portugal', dial: '+351' },
+  { iso: 'RU', name: 'Russia', dial: '+7' },
+  { iso: 'SA', name: 'Saudi Arabia', dial: '+966' },
+  { iso: 'SG', name: 'Singapore', dial: '+65' },
+  { iso: 'ZA', name: 'South Africa', dial: '+27' },
+  { iso: 'KR', name: 'South Korea', dial: '+82' },
+  { iso: 'ES', name: 'Spain', dial: '+34' },
+  { iso: 'SE', name: 'Sweden', dial: '+46' },
+  { iso: 'CH', name: 'Switzerland', dial: '+41' },
+  { iso: 'TW', name: 'Taiwan', dial: '+886' },
+  { iso: 'TR', name: 'Turkey', dial: '+90' },
+  { iso: 'UA', name: 'Ukraine', dial: '+380' },
+  { iso: 'AE', name: 'United Arab Emirates', dial: '+971' },
+  { iso: 'GB', name: 'United Kingdom', dial: '+44' },
+  { iso: 'US', name: 'United States', dial: '+1' },
+  { iso: 'VN', name: 'Vietnam', dial: '+84' },
+];
+
+// หา ISO code จากชื่อสัญชาติที่ OCR อ่านได้
+const getIsoByNationality = (nationality) => {
+  if (!nationality) return 'TH';
+  const target = nationality.toLowerCase().trim();
+  const found = COUNTRY_DIAL_CODES.find(
+    (c) => c.name.toLowerCase() === target || c.iso.toLowerCase() === target
+  );
+  return found ? found.iso : 'TH';
+};
+
+const getDialByIso = (iso) => {
+  const found = COUNTRY_DIAL_CODES.find((c) => c.iso === iso);
+  return found ? found.dial : '+66';
+};
+
+// จัดรูปแบบเบอร์ท้องถิ่น: ตัดอักขระที่ไม่ใช่ตัวเลข, ตัดเลข 0 นำหน้า และเว้นวรรค (เช่น 905555555 -> 90 555 5555)
+const formatLocalPhone = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '').replace(/^0+/, '').slice(0, 15);
+  if (!digits) return '';
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 5) return `${digits.slice(0, 2)} ${digits.slice(2)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}`;
+  if (digits.length === 10) return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 10)} ${digits.slice(10)}`.trim();
+};
+
+const buildFullPhone = (iso, localInput) => {
+  const formatted = formatLocalPhone(localInput);
+  if (!formatted) return '';
+  return `${getDialByIso(iso)} ${formatted}`;
+};
+
 function GuestForm() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -12,6 +92,12 @@ function GuestForm() {
 
   const [hasSecondTenant, setHasSecondTenant] = useState(initialHasSecondTenant);
   const [duration, setDuration] = useState('');
+
+  // State แยกรหัสประเทศและตัวเลขเบอร์โทรสำหรับผู้เช่า 1 และ 2
+  const [phoneIso1, setPhoneIso1] = useState('TH');
+  const [phoneLocal1, setPhoneLocal1] = useState('');
+  const [phoneIso2, setPhoneIso2] = useState('TH');
+  const [phoneLocal2, setPhoneLocal2] = useState('');
   
   const [formData, setFormData] = useState({
     name: '',
@@ -58,15 +144,21 @@ function GuestForm() {
 
   useEffect(() => {
     if (ocrData) {
+      const nat1 = ocrData.tenant1?.nationality || '';
+      const nat2 = ocrData.tenant2?.nationality || '';
+
+      if (nat1) setPhoneIso1(getIsoByNationality(nat1));
+      if (nat2) setPhoneIso2(getIsoByNationality(nat2));
+
       setFormData(prev => ({
         ...prev,
         name: ocrData.tenant1?.name || '',
-        nationality: ocrData.tenant1?.nationality || '',
+        nationality: nat1,
         date_of_birth: formatDateToDMY(parseDMYToDate(ocrData.tenant1?.date_of_birth)),
         document_no: ocrData.tenant1?.document_no || '',
         gender: ocrData.tenant1?.gender || '',
         name_2: ocrData.tenant2?.name || '',
-        nationality_2: ocrData.tenant2?.nationality || '',
+        nationality_2: nat2,
         date_of_birth_2: formatDateToDMY(parseDMYToDate(ocrData.tenant2?.date_of_birth)),
         document_no_2: ocrData.tenant2?.document_no || '',
         gender_2: ocrData.tenant2?.gender || '',
@@ -93,6 +185,32 @@ function GuestForm() {
     }
   };
 
+  // จัดการรหัสประเทศและเบอร์โทรผู้เช่า 1
+  const handlePhoneIso1Change = (e) => {
+    const newIso = e.target.value;
+    setPhoneIso1(newIso);
+    setFormData((prev) => ({ ...prev, phone: buildFullPhone(newIso, phoneLocal1) }));
+  };
+
+  const handlePhoneLocal1Change = (e) => {
+    const cleaned = e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 15);
+    setPhoneLocal1(cleaned);
+    setFormData((prev) => ({ ...prev, phone: buildFullPhone(phoneIso1, cleaned) }));
+  };
+
+  // จัดการรหัสประเทศและเบอร์โทรผู้เช่า 2
+  const handlePhoneIso2Change = (e) => {
+    const newIso = e.target.value;
+    setPhoneIso2(newIso);
+    setFormData((prev) => ({ ...prev, phone_2: buildFullPhone(newIso, phoneLocal2) }));
+  };
+
+  const handlePhoneLocal2Change = (e) => {
+    const cleaned = e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 15);
+    setPhoneLocal2(cleaned);
+    setFormData((prev) => ({ ...prev, phone_2: buildFullPhone(phoneIso2, cleaned) }));
+  };
+
   const handleDobChange = (date, isSecondTenant = false) => {
     const fieldName = isSecondTenant ? 'date_of_birth_2' : 'date_of_birth';
     if (!date) {
@@ -113,7 +231,12 @@ function GuestForm() {
 
   const handleNext = (e) => {
     e.preventDefault();
-    navigate('/recommend-room', { state: { formData, duration, hasSecondTenant } });
+    const finalFormData = {
+      ...formData,
+      phone: buildFullPhone(phoneIso1, phoneLocal1),
+      phone_2: hasSecondTenant ? buildFullPhone(phoneIso2, phoneLocal2) : '',
+    };
+    navigate('/recommend-room', { state: { formData: finalFormData, duration, hasSecondTenant } });
   };
 
   return (
@@ -185,8 +308,36 @@ function GuestForm() {
                 </div>
 
                 <div>
-                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Phone Number (เบอร์โทรศัพท์)</label>
-                  <input type="tel" name="phone" placeholder="e.g. 081-234-5678 or +66 81 234 5678" required value={formData.phone} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">
+                    Phone Number (เบอร์โทรศัพท์ — ไม่ต้องใส่ 0 ข้างหน้า)
+                  </label>
+                  <div className="flex gap-2">
+                    <select
+                      value={phoneIso1}
+                      onChange={handlePhoneIso1Change}
+                      className="w-[140px] sm:w-[165px] shrink-0 p-2 text-xs sm:text-sm border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer font-medium"
+                    >
+                      {COUNTRY_DIAL_CODES.map((c) => (
+                        <option key={c.iso} value={c.iso}>
+                          {c.iso} ({c.dial}) - {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      placeholder="905555555"
+                      required
+                      value={phoneLocal1}
+                      onChange={handlePhoneLocal1Change}
+                      className="flex-1 min-w-0 p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]"
+                    />
+                  </div>
+                  {formData.phone && (
+                    <p className="text-xs text-gray-500 mt-1">
+                      Saved as: <span className="font-mono font-bold text-[#2C3E50]">{formData.phone}</span>
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -247,8 +398,36 @@ function GuestForm() {
                   </div>
 
                   <div>
-                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Phone Number (เบอร์โทรศัพท์)</label>
-                    <input type="tel" name="phone_2" placeholder="e.g. 081-234-5678 or +66 81 234 5678" required={hasSecondTenant} value={formData.phone_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">
+                      Phone Number (เบอร์โทรศัพท์ — ไม่ต้องใส่ 0 ข้างหน้า)
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        value={phoneIso2}
+                        onChange={handlePhoneIso2Change}
+                        className="w-[140px] sm:w-[165px] shrink-0 p-2 text-xs sm:text-sm border rounded focus:ring-2 focus:ring-green-400 bg-white cursor-pointer font-medium"
+                      >
+                        {COUNTRY_DIAL_CODES.map((c) => (
+                          <option key={c.iso} value={c.iso}>
+                            {c.iso} ({c.dial}) - {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        placeholder="905555555"
+                        required={hasSecondTenant}
+                        value={phoneLocal2}
+                        onChange={handlePhoneLocal2Change}
+                        className="flex-1 min-w-0 p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400"
+                      />
+                    </div>
+                    {formData.phone_2 && (
+                      <p className="text-xs text-gray-500 mt-1">
+                        Saved as: <span className="font-mono font-bold text-green-800">{formData.phone_2}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

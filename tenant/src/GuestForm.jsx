@@ -399,7 +399,7 @@ function GuestForm() {
 
                   <div>
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">
-                      Phone Number (เบอร์โทรศัพท์ — ไม่ต้องใส่ 0 ข้างหน้า)
+                      Phone Number (เบอร์โทรศัพท์)
                     </label>
                     <div className="flex gap-2">
                       <select

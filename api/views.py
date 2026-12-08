@@ -1,23 +1,27 @@
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from .models import User, Customer
-from .serializers import CustomerSerializer
-from .models import Feedback
-from .serializers import FeedbackSerializer
 from rest_framework import viewsets
-from .models import Invoice, UtilityCost
-from .serializers import InvoiceSerializer, UtilityCostSerializer
+from rest_framework.views import APIView
+from rest_framework.parsers import MultiPartParser, FormParser
+
+from .models import User, Customer, Feedback, Invoice, UtilityCost, HistoryLog
+from .serializers import (
+    CustomerSerializer,
+    FeedbackSerializer,
+    InvoiceSerializer,
+    UtilityCostSerializer,
+    HistoryLogSerializer,
+)
+
 import cv2
 import pytesseract
 import numpy as np
 import re
 from datetime import datetime
-from rest_framework.views import APIView
-from rest_framework.parsers import MultiPartParser, FormParser
 from nltk.sentiment import SentimentIntensityAnalyzer
 import nltk
 import os
-import joblib 
+import joblib
 import difflib
 
 # ==========================================
@@ -103,9 +107,6 @@ class UtilityCostViewSet(viewsets.ModelViewSet):
     serializer_class = UtilityCostSerializer
     lookup_field = 'billingMonth'
 
-from .models import HistoryLog
-from .serializers import HistoryLogSerializer
-
 class HistoryLogViewSet(viewsets.ModelViewSet):
     serializer_class = HistoryLogSerializer
 
@@ -117,7 +118,7 @@ class HistoryLogViewSet(viewsets.ModelViewSet):
         return queryset
 
 # ==========================================
-# 🌟 ระบบ OCR พาสปอร์ตและบัตรประชาชน
+# 🌟 ระบบ OCR พาสปอร์ตและบัตรประชาชน (ดึง Document No. + Gender เพิ่ม)
 # ==========================================
 if os.name == 'nt':
     pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
@@ -181,6 +182,7 @@ class PassportOCRView(APIView):
             return Response({'error': 'ไม่พบไฟล์รูปภาพ'}, status=400)
 
         try:
+            # ประมวลผลภาพในหน่วยความจำโดยไม่บันทึกไฟล์ลงเซิร์ฟเวอร์ (PDPA Compliance)
             file_bytes = np.asarray(bytearray(file_obj.read()), dtype=np.uint8)
             img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
             gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -192,7 +194,14 @@ class PassportOCRView(APIView):
                 raw_name = ""
                 raw_last_name = ""
                 dob_formatted = ""
+                document_no = ""
+                gender = ""
                 lines = extracted_text.split('\n')
+
+                # ดึงเลขประจำตัวประชาชนไทย 13 หลัก
+                id_match = re.search(r'\b(\d[\s-]?\d{4}[\s-]?\d{5}[\s-]?\d{2}[\s-]?\d)\b', extracted_text)
+                if id_match:
+                    document_no = re.sub(r'[^0-9]', '', id_match.group(1))
 
                 for i, line in enumerate(lines):
                     dob_match = re.search(r'(\d{1,2})\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{4})', line, re.IGNORECASE)
@@ -211,6 +220,13 @@ class PassportOCRView(APIView):
                     if 'name' in line_lower and 'last' not in line_lower and not raw_name:
                         idx = line_lower.find('name')
                         text_after = line[idx+4:]
+
+                        # ระบุเพศจากคำนำหน้าภาษาอังกฤษก่อนตัดออก
+                        if re.search(r'(?i)\b(mr|master)\b\.?', text_after):
+                            gender = 'Male'
+                        elif re.search(r'(?i)\b(mrs|miss|ms)\b\.?', text_after):
+                            gender = 'Female'
+
                         text_after = re.sub(r'(?i)\b(mr|mrs|miss|ms|master)\b\.?', '', text_after)
                         eng_text = re.sub(r'[^A-Za-z\s]', '', text_after).strip()
                         
@@ -238,9 +254,12 @@ class PassportOCRView(APIView):
                 return Response({
                     'name': full_name,
                     'nationality': 'Thailand',
-                    'date_of_birth': dob_formatted
+                    'date_of_birth': dob_formatted,
+                    'document_no': document_no,
+                    'gender': gender
                 })
 
+            # กรณีพาสปอร์ต (มาตรฐาน ICAO TD3 MRZ)
             lines = extracted_text.split('\n')
             mrz_lines = [line.replace(" ", "") for line in lines if '<' in line and len(line) > 30]
 
@@ -260,8 +279,14 @@ class PassportOCRView(APIView):
 
             full_name = f"{given_name} {surname}".strip().title()
 
+            document_no = ""
             nationality = ""
             dob_formatted = ""
+            gender = ""
+
+            if len(line2) >= 9:
+                # ตำแหน่ง 0-8 คือเลขหนังสือเดินทาง (Passport No.)
+                document_no = line2[0:9].replace('<', '').upper().strip()
 
             if len(line2) >= 20:
                 nat_code = line2[10:13].replace('<', '').upper().strip()
@@ -277,10 +302,20 @@ class PassportOCRView(APIView):
                     full_year = 2000 + year if year <= current_year else 1900 + year
                     dob_formatted = f"{full_year}-{month}-{day}"
 
+            if len(line2) >= 21:
+                # ตำแหน่ง 20 คือเพศตามมาตรฐาน ICAO (M / F / <)
+                sex_code = line2[20].upper()
+                if sex_code == 'M':
+                    gender = 'Male'
+                elif sex_code == 'F':
+                    gender = 'Female'
+
             return Response({
                 'name': full_name,
                 'nationality': nationality,
-                'date_of_birth': dob_formatted
+                'date_of_birth': dob_formatted,
+                'document_no': document_no,
+                'gender': gender
             })
             
         except Exception as e:
@@ -300,7 +335,6 @@ class SentimentAnalysisView(APIView):
             return Response({'error': 'ไม่พบข้อความ'}, status=400)
 
         # 1. ทำความสะอาดข้อความและแก้คำพิมพ์ผิด (Typo Normalization)
-        # ลดตัวอักษรที่พิมพ์ลากยาวเกิน 2 ตัว เช่น "goooood" -> "good", "faaaast" -> "faast"
         cleaned_text = re.sub(r'(.)\1{2,}', r'\1\1', text.lower())
 
         positive_keywords = [
@@ -328,7 +362,6 @@ class SentimentAnalysisView(APIView):
             'faucet', 'tap', 'battery', 'handle', 'repair', 'fix', 'broken', 'not working', 'water'
         ]
 
-        # รวมคำเดี่ยวยาว >= 4 ตัวอักษรสำหรับเทียบแก้คำผิด (กันคำที่อาจซ้อนทับคำทั่วไป เช่น light/night)
         ambiguous_words = {'water', 'light', 'paint', 'power', 'lock', 'table', 'chair', 'pipe'}
         single_word_vocab = [
             w for w in (
@@ -339,7 +372,6 @@ class SentimentAnalysisView(APIView):
             if ' ' not in w and len(w) >= 4 and w not in ambiguous_words
         ]
 
-        # เทียบแก้คำพิมพ์ผิดที่คล้าย >= 82% (เช่น "fasrt" -> "fast" = 88.9%)
         tokens = re.findall(r"[a-z0-9'/-]+", cleaned_text)
         corrected_tokens = []
         for token in tokens:
@@ -396,6 +428,7 @@ class SentimentAnalysisView(APIView):
             'repair_level': repair_level,
             'normalized_text': normalized_text
         })
+
 # ==========================================
 # 🌟 ระบบโหลดโมเดล Machine Learning
 # ==========================================

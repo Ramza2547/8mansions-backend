@@ -22,7 +22,7 @@ function DataPage() {
   const [historyRoom, setHistoryRoom] = useState('');
   const [roomHistoryLogs, setRoomHistoryLogs] = useState([]);
 
-  // State สำหรับ PDPA Data Masking (เปิด-ปิดดูเลขเอกสาร) และสถานะ Copy
+  // State สำหรับ PDPA Data Masking (เก็บเวลานับถอยหลัง Auto-Hide 10 วินาที) และสถานะ Copy
   const [revealedDocs, setRevealedDocs] = useState({});
   const [copiedKey, setCopiedKey] = useState('');
 
@@ -40,6 +40,27 @@ function DataPage() {
       if (window.dataCountdown) clearInterval(window.dataCountdown);
     };
   }, []);
+
+  // นับถอยหลังและซ่อนเลขเอกสารอัตโนมัติเมื่อครบ 10 วินาที (PDPA Auto-Hide)
+  const hasRevealedDocs = Object.keys(revealedDocs).length > 0;
+
+  useEffect(() => {
+    if (!hasRevealedDocs) return;
+
+    const timer = setInterval(() => {
+      setRevealedDocs((prev) => {
+        const next = {};
+        for (const [key, sec] of Object.entries(prev)) {
+          if (sec > 1) {
+            next[key] = sec - 1;
+          }
+        }
+        return next;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [hasRevealedDocs]);
 
   const fetchCustomers = async () => {
     setIsLoading(true);
@@ -92,7 +113,15 @@ function DataPage() {
   };
 
   const toggleRevealDoc = (key) => {
-    setRevealedDocs(prev => ({ ...prev, [key]: !prev[key] }));
+    setRevealedDocs((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key]; // กดปิดเองได้ทันทีก่อนครบ 10 วิ
+      } else {
+        next[key] = 10;   // เปิดดูชั่วคราว 10 วินาทีแล้วซ่อนอัตโนมัติ
+      }
+      return next;
+    });
   };
 
   const handleCopyDoc = (docNo, key) => {
@@ -330,10 +359,11 @@ function DataPage() {
     return 0; 
   });
 
-  // UI ย่อยสำหรับแสดงเลขเอกสารแบบ PDPA Masking + ปุ่มตา + ปุ่ม Copy
+  // UI ย่อยสำหรับแสดงเลขเอกสารแบบ PDPA Masking + Auto-Hide 10 วินาที + ปุ่ม Copy
   const renderDocumentNoField = (docNo, docKey) => {
     if (!docNo || docNo === '-') return <span>-</span>;
-    const isRevealed = Boolean(revealedDocs[docKey]);
+    const remainingSec = revealedDocs[docKey] || 0;
+    const isRevealed = remainingSec > 0;
 
     return (
       <div className="flex items-center gap-1.5 flex-wrap">
@@ -343,13 +373,18 @@ function DataPage() {
         <button
           type="button"
           onClick={() => toggleRevealDoc(docKey)}
-          title={isRevealed ? 'Hide Document No.' : 'Show Document No.'}
-          className="text-gray-500 hover:text-[#2C3E50] p-0.5 rounded transition-colors"
+          title={isRevealed ? 'Hide Document No.' : 'Show Document No. (10s)'}
+          className="text-gray-500 hover:text-[#2C3E50] p-0.5 rounded transition-colors flex items-center gap-1"
         >
           {isRevealed ? (
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-            </svg>
+            <>
+              <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+              </svg>
+              <span className="text-[10px] font-mono font-bold text-red-500 bg-red-50 px-1 rounded">
+                {remainingSec}s
+              </span>
+            </>
           ) : (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -609,7 +644,7 @@ function DataPage() {
                     </div>
                     <div>
                       <label className="block text-gray-700 font-bold mb-1 text-sm">Phone Number</label>
-                      <input type="tel" name="phone" value={editingCustomer.phone || ''} onChange={handleEditChange} placeholder="e.g. 081-234-5678" className="w-full p-2 border rounded focus:ring-2 focus:ring-[#8FAFC1] outline-none" />
+                      <input type="tel" name="phone" value={editingCustomer.phone || ''} onChange={handleEditChange} placeholder="e.g. +66 90 555 5555" className="w-full p-2 border rounded focus:ring-2 focus:ring-[#8FAFC1] outline-none" />
                     </div>
                   </div>
                 </div>
@@ -660,7 +695,7 @@ function DataPage() {
                     </div>
                     <div>
                       <label className="block text-gray-700 font-bold mb-1 text-sm">Phone Number</label>
-                      <input type="tel" name="phone_2" value={editingCustomer.phone_2 || ''} onChange={handleEditChange} placeholder="e.g. 081-234-5678" className="w-full p-2 border rounded focus:ring-2 focus:ring-green-400 outline-none" />
+                      <input type="tel" name="phone_2" value={editingCustomer.phone_2 || ''} onChange={handleEditChange} placeholder="e.g. +66 90 555 5555" className="w-full p-2 border rounded focus:ring-2 focus:ring-green-400 outline-none" />
                     </div>
                   </div>
                 </div>

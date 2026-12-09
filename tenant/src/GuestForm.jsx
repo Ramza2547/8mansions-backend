@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -86,6 +86,7 @@ const buildFullPhone = (iso, localInput) => {
 function GuestForm() {
   const navigate = useNavigate();
   const location = useLocation();
+  const formRef = useRef(null);
   
   const ocrData = location.state?.ocrData || null;
   const initialHasSecondTenant = location.state?.hasSecondTenant || false;
@@ -229,8 +230,10 @@ function GuestForm() {
     setFormData({ ...formData, lease_start: dmy, lease_end: calculateEndDate(dmy, duration) });
   };
 
-  const handleNext = (e) => {
-    e.preventDefault();
+  const handleNext = () => {
+    if (formRef.current && !formRef.current.reportValidity()) {
+      return;
+    }
     const finalFormData = {
       ...formData,
       phone: buildFullPhone(phoneIso1, phoneLocal1),
@@ -256,7 +259,13 @@ function GuestForm() {
 
       <div className="flex-1 flex justify-center items-center p-4 sm:p-6">
         <div className="bg-white p-5 sm:p-8 rounded-lg shadow-xl w-full max-w-lg my-4 sm:my-8">
-          <form onSubmit={handleNext} className="flex flex-col gap-4 sm:gap-5">
+          <form
+            ref={formRef}
+            onSubmit={(e) => e.preventDefault()}
+            autoComplete="off"
+            data-form-type="other"
+            className="flex flex-col gap-4 sm:gap-5"
+          >
             
             {/* Tenant 1 */}
             <div className="p-4 bg-gray-50 border rounded-lg">
@@ -264,18 +273,18 @@ function GuestForm() {
               <div className="flex flex-col gap-3">
                 <div>
                   <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Name (ชื่อ-นามสกุล)</label>
-                  <input type="text" name="name" placeholder="Name - Surname" required value={formData.name} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                  <input type="text" name="name" autoComplete="off" placeholder="Name - Surname" required value={formData.name} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
                 </div>
 
                 <div>
-                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / ID Card No. (เลขพาสปอร์ต / บัตรประชาชน)</label>
-                  <input type="text" name="document_no" placeholder="e.g. AA1234567 or 1100100123456" required value={formData.document_no} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                  <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / National ID (เลขพาสปอร์ต / บัตรประชาชน)</label>
+                  <input type="text" name="document_no" autoComplete="off" data-lpignore="true" placeholder="e.g. AA1234567 or 1100100123456" required value={formData.document_no} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Gender (เพศ)</label>
-                    <select name="gender" required value={formData.gender} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer">
+                    <select name="gender" autoComplete="off" required value={formData.gender} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer">
                       <option value="" disabled>Select Gender</option>
                       <option value="Male">Male (ชาย)</option>
                       <option value="Female">Female (หญิง)</option>
@@ -283,7 +292,7 @@ function GuestForm() {
                   </div>
                   <div>
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
-                    <input type="text" name="nationality" placeholder="Nationality" required value={formData.nationality} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
+                    <input type="text" name="nationality" autoComplete="off" placeholder="Nationality" required value={formData.nationality} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1]" />
                   </div>
                 </div>
 
@@ -295,6 +304,7 @@ function GuestForm() {
                       onChange={(date) => handleDobChange(date, false)} 
                       dateFormat="dd MMMM yyyy"
                       placeholderText="DD Month YYYY"
+                      autoComplete="off"
                       showMonthDropdown
                       showYearDropdown
                       dropdownMode="select"
@@ -315,6 +325,7 @@ function GuestForm() {
                     <select
                       value={phoneIso1}
                       onChange={handlePhoneIso1Change}
+                      autoComplete="off"
                       className="w-[140px] sm:w-[165px] shrink-0 p-2 text-xs sm:text-sm border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer font-medium"
                     >
                       {COUNTRY_DIAL_CODES.map((c) => (
@@ -326,6 +337,7 @@ function GuestForm() {
                     <input
                       type="tel"
                       inputMode="numeric"
+                      autoComplete="off"
                       placeholder="905555555"
                       required
                       value={phoneLocal1}
@@ -354,18 +366,18 @@ function GuestForm() {
                 <div className="flex flex-col gap-3">
                   <div>
                     <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Name (ชื่อ-นามสกุล)</label>
-                    <input type="text" name="name_2" placeholder="Name - Surname" required={hasSecondTenant} value={formData.name_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                    <input type="text" name="name_2" autoComplete="off" placeholder="Name - Surname" required={hasSecondTenant} value={formData.name_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
                   </div>
 
                   <div>
-                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / ID Card No. (เลขพาสปอร์ต / บัตรประชาชน)</label>
-                    <input type="text" name="document_no_2" placeholder="e.g. AA1234567 or 1100100123456" required={hasSecondTenant} value={formData.document_no_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                    <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Passport / National ID (เลขพาสปอร์ต / บัตรประชาชน)</label>
+                    <input type="text" name="document_no_2" autoComplete="off" data-lpignore="true" placeholder="e.g. AA1234567 or 1100100123456" required={hasSecondTenant} value={formData.document_no_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Gender (เพศ)</label>
-                      <select name="gender_2" required={hasSecondTenant} value={formData.gender_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400 bg-white cursor-pointer">
+                      <select name="gender_2" autoComplete="off" required={hasSecondTenant} value={formData.gender_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400 bg-white cursor-pointer">
                         <option value="" disabled>Select Gender</option>
                         <option value="Male">Male (ชาย)</option>
                         <option value="Female">Female (หญิง)</option>
@@ -373,7 +385,7 @@ function GuestForm() {
                     </div>
                     <div>
                       <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Nationality (สัญชาติ)</label>
-                      <input type="text" name="nationality_2" placeholder="Nationality" required={hasSecondTenant} value={formData.nationality_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
+                      <input type="text" name="nationality_2" autoComplete="off" placeholder="Nationality" required={hasSecondTenant} value={formData.nationality_2} onChange={handleChange} className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-green-400" />
                     </div>
                   </div>
 
@@ -385,6 +397,7 @@ function GuestForm() {
                         onChange={(date) => handleDobChange(date, true)} 
                         dateFormat="dd MMMM yyyy"
                         placeholderText="DD Month YYYY"
+                        autoComplete="off"
                         showMonthDropdown
                         showYearDropdown
                         dropdownMode="select"
@@ -405,6 +418,7 @@ function GuestForm() {
                       <select
                         value={phoneIso2}
                         onChange={handlePhoneIso2Change}
+                        autoComplete="off"
                         className="w-[140px] sm:w-[165px] shrink-0 p-2 text-xs sm:text-sm border rounded focus:ring-2 focus:ring-green-400 bg-white cursor-pointer font-medium"
                       >
                         {COUNTRY_DIAL_CODES.map((c) => (
@@ -416,6 +430,7 @@ function GuestForm() {
                       <input
                         type="tel"
                         inputMode="numeric"
+                        autoComplete="off"
                         placeholder="905555555"
                         required={hasSecondTenant}
                         value={phoneLocal2}
@@ -445,6 +460,7 @@ function GuestForm() {
                       onChange={handleDateChange} 
                       dateFormat="dd MMMM yyyy"
                       placeholderText="DD Month YYYY"
+                      autoComplete="off"
                       minDate={new Date()}
                       className="w-full p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#8FAFC1] bg-white cursor-pointer"
                       wrapperClassName="w-full"
@@ -453,7 +469,7 @@ function GuestForm() {
                 </div>
                 <div>
                   <label className="block text-gray-700 font-bold mb-1 text-xs sm:text-sm">Lease Duration (ระยะเวลาเช่า)</label>
-                  <select name="duration" required value={duration} onChange={handleChange} className="p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#92B0C3] bg-white w-full cursor-pointer">
+                  <select name="duration" autoComplete="off" required value={duration} onChange={handleChange} className="p-2 text-sm sm:text-base border rounded focus:ring-2 focus:ring-[#92B0C3] bg-white w-full cursor-pointer">
                     <option value="" disabled>Select Duration</option>
                     <option value="1">1 Month (1 เดือน)</option>
                     <option value="6">6 Months (6 เดือน)</option>
@@ -469,7 +485,7 @@ function GuestForm() {
 
             <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 mt-2 sm:mt-4">
               <button type="button" onClick={() => navigate(-1)} className="w-full sm:flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg shadow text-sm sm:text-base">Back</button>
-              <button type="submit" className="w-full sm:flex-1 bg-[#8FAFC1] hover:bg-[#7fa1b5] text-white font-bold py-3 rounded-lg shadow text-sm sm:text-base">Next</button>
+              <button type="button" onClick={handleNext} className="w-full sm:flex-1 bg-[#8FAFC1] hover:bg-[#7fa1b5] text-white font-bold py-3 rounded-lg shadow text-sm sm:text-base">Next</button>
             </div>
           </form>
         </div>
